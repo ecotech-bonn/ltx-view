@@ -9,8 +9,13 @@ Verwendet in **enviLog** (Bluetooth-App) und als eigenständige Seite, z. B. auf
 ## Funktionen
 
 - Messkanäle wahlweise ein Diagramm je Einheit, alle in einem Diagramm (Kombiniert: eine gemeinsame y-Achse ohne Trennung nach Einheiten, auch bei bis zu 90 Kanälen) oder ein Diagramm je SDI-12-Gerät (Nach SDI-12-Gerät: Adresse aus iparam,
-  Cache-Kanäle beim Sensor davor, Kanäle ohne SDI-12 in einem eigenen Diagramm; nur mit iparam); y-Bereich bei jedem Diagramm in y min / y max änderbar, „auto“ trägt runde Grenzen aus den sichtbaren Werten ein, meist ab 0;
-  Gerätewerte (Kanäle 90–99: Batterie, Innentemperatur …) getrennt
+  Cache-Kanäle beim Sensor davor, Kanäle ohne SDI-12 in einem eigenen Diagramm; nur mit iparam); Gerätewerte (Kanäle 90–99: Batterie, Innentemperatur …) getrennt
+- y-Bereich je Diagramm automatisch (Felder y min / y max zeigen ihn grau): runde Grenzen (Vielfache von 1, 2, 5 × 10ⁿ,
+  3–10 Schritte, die Schrittweite mit der besten Ausnutzung der Höhe, 3 % Rand) um die sichtbaren Werte. Ab 0 nur,
+  wenn das höchstens ein Drittel der Höhe kostet (kleinster Wert ≤ ⅓ des größten, z. B. Niederschlag 0–12 → 0–14),
+  sonst eng (Temperatur 15–25 → 14–26, Luftdruck 1003–1022 → 1000–1025); nur negative Werte gespiegelt. Folgt Zoom
+  und Kanal ein/aus. Eine eingegebene Zahl bleibt fest (die andere Grenze kann automatisch bleiben), leeres Feld
+  oder „auto“ = wieder automatisch
 - Anordnung untereinander oder als Kacheln nebeneinander (je Bereich Messwerte/Gerätewerte so viele Spalten, wie mit
   Mindestbreite passen, schmal eine; Kanalliste dann unter dem Diagramm, Diagramme etwas niedriger). Zeigt ein Bereich
   nur ein Diagramm, bleibt es groß
@@ -63,7 +68,7 @@ Optionen von `createViewer(el, opts)`:
 | `theme` | `'auto'` | `'light'`, `'dark'`; `'auto'` = `data-theme` am `<html>`, sonst Systemeinstellung |
 | `time` | `'logger'` bzw. `'local'` | `'logger'` (nur mit iparam), `'utc'`, `'local'` |
 | `layout` | `'unit'` | Messkanäle: `'unit'` = ein Diagramm je Einheit, `'all'` = alle kombiniert in einem Diagramm (eine gemeinsame y-Achse), `'sdi'` = ein Diagramm je SDI-12-Gerät (braucht iparam, sonst wie `'unit'`); im Viewer umschaltbar (Kombiniert ab 2 Einheiten, SDI mit SDI-Adressen) |
-| `yMin`, `yMax` | – | y-Bereich im kombinierten Diagramm (fehlt = aus den Daten berechnet, meist ab 0); im Viewer änderbar, `viewer.yRange` liefert den aktuellen, `viewer.yRanges` die aller Diagramme (Schlüssel = Diagramm) |
+| `yMin`, `yMax` | – | feste y-Grenze(n) im kombinierten Diagramm (fehlt = automatisch, siehe oben); im Viewer änderbar, `viewer.yRange` liefert den gezeigten Bereich, `viewer.yRanges` den aller Diagramme (Schlüssel = Diagramm; nicht aufgebaute: eingegebene Grenzen, `null` = automatisch) |
 | `onLayout` | – | Rückruf `(layout)` nach Umschalten durch den Benutzer, z. B. zum Merken |
 | `tiles` | `false` | `true` = Diagramme als Kacheln nebeneinander; im Viewer umschaltbar (Untereinander/Kacheln), Getter `viewer.tiles` |
 | `onTiles` | – | Rückruf `(tiles)` nach Umschalten durch den Benutzer |

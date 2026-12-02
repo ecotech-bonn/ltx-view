@@ -132,19 +132,49 @@ test('gaps: normal interval detected locally, interval change stays connected', 
     assert.deepEqual(findGaps(d), [])
 })
 
-test('niceRange: usually from 0, not for negative or high values', () => {
-    assert.deepEqual(niceRange(15, 25), [0, 30]) // Temperatur: ab 0
+test('niceRange: from 0 only if that costs at most a third of the height, otherwise tight', () => {
+    assert.deepEqual(niceRange(15, 25), [14, 26]) // Temperatur: nicht ab 0 (frueher 0..30)
+    assert.deepEqual(niceRange(22, 38), [20, 40]) // Bodenfeuchte
+    assert.deepEqual(niceRange(380, 940), [300, 1000]) // Leitfaehigkeit
+    assert.deepEqual(niceRange(41, 98), [30, 100]) // rel. Feuchte
+    assert.deepEqual(niceRange(3.52, 4.18), [3.5, 4.2]) // Batterie
+    assert.deepEqual(niceRange(1003.2, 1021.7), [1000, 1025]) // Luftdruck
+    assert.deepEqual(niceRange(1000, 1010), [998, 1012])
+    assert.deepEqual(niceRange(15.72, 15.8), [15.71, 15.81]) // kleine Schwankung
+    assert.deepEqual(niceRange(0, 12.4), [0, 14]) // Niederschlag: ab 0
+    assert.deepEqual(niceRange(8, 31), [0, 35]) // 8 <= 31/3: ab 0
+    assert.deepEqual(niceRange(0.1, 0.3), [0, 0.35]) // genau ein Drittel (trotz Rundungsfehler), oben 3 % Rand
     assert.deepEqual(niceRange(0.2, 9.7), [0, 10])
-    assert.deepEqual(niceRange(1000, 1010), [998, 1012]) // Luftdruck: nicht ab 0
     assert.deepEqual(niceRange(-5, 20), [-10, 25]) // negative Werte
+    assert.deepEqual(niceRange(-95, -61), [-100, -55]) // nur negativ, eng
     assert.deepEqual(niceRange(-30, -25), [-31, -24])
-    assert.deepEqual(niceRange(-30, -5), [-40, 0]) // nur negativ: bis 0
+    assert.deepEqual(niceRange(-30, -5), [-35, 0]) // nur negativ: bis 0
+    assert.deepEqual(niceRange(-13, 1017), [-200, 1200])
+    assert.deepEqual(niceRange(25, 15), [14, 26]) // vertauscht
     assert.deepEqual(niceRange(0, 0), [0, 1])
-    assert.deepEqual(niceRange(5, 5), [4, 6])
+    assert.deepEqual(niceRange(5, 5), [4.9, 5.1]) // konstant: Wert in der Mitte
+    assert.deepEqual(niceRange(5.89, 5.89), [5.7, 6])
+    assert.deepEqual(niceRange(-12, -12), [-12.1, -11.9])
+    assert.deepEqual(niceRange(1013, 1013), [1000, 1030])
     assert.equal(niceRange(null, null), null)
-    for (const [lo, hi] of [[0.0012, 0.0019], [3.6, 4.2], [12345, 67890], [-0.5, 0.5]]) {
+    assert.equal(niceRange(NaN, 1), null)
+})
+
+test('niceRange: any range -> contains the values, keeps the sign, uses the height, round limits', () => {
+    let seed = 12345
+    const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648
+    for (let k = 0; k < 20000; k++) {
+        const e = Math.floor(rnd() * 14) - 6
+        const lo = (rnd() * 2 - 0.6) * 10 ** e
+        const hi = rnd() < 0.02 ? lo : lo + rnd() * 10 ** (e - Math.floor(rnd() * 4))
         const [a, b] = niceRange(lo, hi)
-        assert.ok(a <= lo && b >= hi && a < b, `${lo}..${hi} -> ${a}..${b}`)
+        const msg = `${lo}..${hi} -> ${a}..${b}`
+        assert.ok(a <= lo && b >= hi && a < b, msg)
+        assert.ok((a >= 0 || lo < 0) && (b <= 0 || hi > 0), msg) // kreuzt die 0 nicht ohne Grund
+        const zero = (lo >= 0 && 3 * lo <= hi) || (hi <= 0 && 3 * hi >= lo)
+        if (hi > lo && !zero) assert.ok((hi - lo) / (b - a) > 0.6, msg) // eng: Werte nutzen > 60 % der Hoehe
+        if (hi > lo && zero) assert.ok(Math.max(Math.abs(lo), Math.abs(hi)) / (b - a) > 0.75, msg)
+        assert.ok(Number(a.toPrecision(10)) === a && Number(b.toPrecision(10)) === b, msg) // keine Rundungsreste (0.30000000000000004)
     }
 })
 
@@ -161,9 +191,6 @@ test('series: few values far apart are not joined (fallback: typical row interva
     assert.deepEqual(findGaps([0, 600, 1200], 1.5, 0), [])
 })
 
-test('niceRange: step 2.5 avoids wasting space', () => {
-    assert.deepEqual(niceRange(-13, 1017), [-250, 1250])
-})
 
 test('sdiGroups: one group per SDI address in channel order, channels without SDI last', () => {
     const base = '@100\n1700\n30\n31\n1000000000\nLTX\n600\n0\n0\n3600\n0\n3600\n3\n31\n6\n1\n0\n-10\n0\n\n0\n'

@@ -31,7 +31,6 @@ const ALL_KEY = 'all' // Gruppe 'alle Messkanaele' (Darstellung 'all'); andere K
 const LAYOUTS = ['all', 'unit', 'sdi']
 const normLayout = v => LAYOUTS.includes(v) ? v : 'unit'
 const AX_SIZE = 64 // Breite der y-Achse (Zahlen), in allen Diagrammen gleich -> Zeitachsen stehen untereinander
-const Y_PAD = 0.1 // automatischer y-Bereich: Rand ober-/unterhalb der Werte (Anteil, wie uPlot)
 
 /* Linie einer Reihe fuer uPlot (series.paths). An Luecken (null) wird die Linie abgesetzt; undefined (Kanal hat zu
  * diesem Zeitpunkt keinen Eintrag) wird uebersprungen, die Linie also verbunden.
@@ -154,7 +153,8 @@ export function createViewer(el, opts = {}) {
         on: new Set(), // Gruppen-Keys der angezeigten Diagramme
         off: new Map(), // Gruppen-Key -> Set ausgeblendeter Kanaele
         range: null, // gewaehlter Zeitraum in UTC-Sekunden { min, max } (bleibt bei Zeitzonen-Wechsel)
-        yr: new Map(), // Gruppen-Key -> y-Bereich { min, max } des Diagramms (Felder y min / y max, null = berechnen)
+        yr: new Map(), // Gruppen-Key -> eingegebene y-Grenzen { min, max } (Felder y min / y max, null = automatisch)
+        ycur: new Map(), // Gruppen-Key -> aktuell gezeigter y-Bereich { min, max } der aufgebauten Diagramme
     }
     // y-Bereich des kombinierten Diagramms aus den Optionen (ungueltig -> berechnen)
     function yInit() {
@@ -252,6 +252,7 @@ export function createViewer(el, opts = {}) {
         }
         st.plots = []
         st.tips.clear()
+        st.ycur.clear()
         st.hover = null
     }
 
@@ -361,16 +362,18 @@ export function createViewer(el, opts = {}) {
             values: (u, splits) => splits.map(v => v == null ? '' : nf.format(v)) }]
     }
 
-    // y-Bereich eines Diagramms (uPlot scales.y.range): feste Grenzen aus st.yr (Normalfall, die Felder zeigen immer
-    // Zahlen); nur ohne sichtbare Werte bleibt ein Feld leer, dann automatisch
+    // y-Bereich eines Diagramms (uPlot scales.y.range, laeuft bei jedem Zoom und Kanal ein/aus): eingegebene Grenzen
+    // aus st.yr bleiben fest, fehlende automatisch per niceRange aus den sichtbaren Werten (dmin/dmax liefert uPlot:
+    // eingeschaltete Kanaele im gezeigten Zeitraum)
     function yRangeFn(key) {
         return (u, dmin, dmax) => {
             const { min, max } = st.yr.get(key) ?? { min: null, max: null }
             if (min != null && max != null) return [min, max]
-            let [a, b] = dmin == null ? [0, 1] : uPlot.rangeNum(dmin, dmax, Y_PAD, true)
-            if (min != null) { a = min; if (b <= a) b = a + (Math.abs(a) || 1) }
-            if (max != null) { b = max; if (a >= b) a = b - (Math.abs(b) || 1) }
-            return [a, b]
+            const r = dmin == null ? null : niceRange(dmin, dmax)
+            if (min == null && max == null) return r ?? [0, 1]
+            // eine Grenze eingegeben, die andere automatisch: muss dazu passen, sonst |Grenze| (bzw. 1) Abstand
+            if (min != null) return [min, r && r[1] > min ? r[1] : min + (Math.abs(min) || 1)]
+            return [r && r[0] < max ? r[0] : max - (Math.abs(max) || 1), max]
         }
     }
 
@@ -552,36 +555,13 @@ export function createViewer(el, opts = {}) {
         }))
     }
 
-    // Felder y min / y max im Kopf jedes Diagramms. Sie zeigen immer die Zahlen des aktuellen Bereichs; 'auto' und
-    // leere Felder werden aus den sichtbaren Werten berechnet und eingetragen (Werte setzt bindYRange)
+    // Felder y min / y max im Kopf jedes Diagramms. Sie zeigen immer die Zahlen des aktuellen Bereichs, automatische
+    // grau (Werte setzt bindYRange)
     function yRangeHtml() {
         const inp = (k, l) => `<label>${esc(l)} <input type="text" inputmode="decimal" data-y="${k}" placeholder="${esc(t.auto)}"`
             + ` autocomplete="off" spellcheck="false"></label>`
         return `<div class="lv-yr" role="group" aria-label="${esc(t.yRange)}" title="${esc(t.yRangeTip)}">`
             + `${inp('min', t.yMin)}${inp('max', t.yMax)}<button type="button" data-y="auto" title="${esc(t.autoTip)}">${esc(t.auto)}</button></div>`
-    }
-
-    // Runder Bereich (niceRange) ueber die sichtbaren Kanaele; full: ganze Daten, sonst nur der gezeigte Zeitraum
-    function autoRange(u, full) {
-        const xd = u.data[0]
-        let i0 = 0, i1 = xd.length - 1
-        if (!full && u.scales.x.min != null) {
-            const { min, max } = u.scales.x
-            while (i0 <= i1 && xd[i0] < min) i0++
-            while (i1 >= i0 && xd[i1] > max) i1--
-        }
-        let lo = Infinity, hi = -Infinity
-        for (let si = 1; si < u.series.length; si++) {
-            if (!u.series[si].show) continue
-            const d = u.data[si]
-            for (let i = i0; i <= i1; i++) {
-                const v = d[i]
-                if (typeof v !== 'number') continue
-                if (v < lo) lo = v
-                if (v > hi) hi = v
-            }
-        }
-        return lo <= hi ? niceRange(lo, hi) : null
     }
 
     // Eingabe (Komma oder Punkt) -> Zahl, leer -> null, ungueltig -> NaN. Stehen beide Zeichen drin, ist das
@@ -595,42 +575,50 @@ export function createViewer(el, opts = {}) {
         return /^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(x) ? Number(x) : NaN
     }
 
-    // Felder eines Diagramms (Gruppe key) binden. apply(vals, full): vals [min, max] (Zahl, null = berechnen,
-    // NaN = ungueltig); full: Berechnung ueber die ganzen Daten statt ueber den gezeigten Zeitraum
+    // Felder eines Diagramms (Gruppe key) binden. Sie zeigen immer den aktuellen Bereich. Automatische Grenzen (grau)
+    // folgen Zoom und Kanal ein/aus; eine eingegebene Zahl bleibt fest (st.yr), leeres Feld oder 'auto' = wieder
+    // automatisch
     function bindYRange(box, u, key) {
         const ins = [...box.querySelectorAll('input[data-y]')]
         const nf = new Intl.NumberFormat(locale, { useGrouping: false, maximumFractionDigits: 6 })
-        const apply = (vals, full = false) => {
-            let [a, b] = vals
-            const bad = Number.isNaN(a) || Number.isNaN(b) || (a != null && b != null && a >= b)
-            for (const i of ins) i.classList.toggle('lv-bad', bad)
-            if (bad) return
-            if (a == null || b == null) {
-                const r = autoRange(u, full)
-                if (r) {
-                    // eine Grenze vorgegeben, die andere berechnet: muss dazu passen, sonst Abstand wie yRangeFn
-                    if (a == null && b == null) [a, b] = r
-                    else if (a == null) a = r[0] < b ? r[0] : b - (Math.abs(b) || 1)
-                    else b = r[1] > a ? r[1] : a + (Math.abs(a) || 1)
-                }
+        const fixed = () => st.yr.get(key) ?? { min: null, max: null }
+        // aktuellen Bereich eintragen (nach jedem Neuskalieren von y, auch durch Zoom oder Kanal ein/aus)
+        const show = () => {
+            const fix = fixed(), cur = { min: u.scales.y.min ?? null, max: u.scales.y.max ?? null }
+            st.ycur.set(key, cur)
+            for (const i of ins) {
+                const v = cur[i.dataset.y]
+                i.value = i.dataset.shown = v == null ? '' : nf.format(v)
+                i.classList.toggle('lv-auto', fix[i.dataset.y] == null)
+                i.classList.remove('lv-bad')
             }
-            const yr = { min: a, max: b }
-            st.yr.set(key, yr)
-            for (const i of ins) i.value = yr[i.dataset.y] == null ? '' : nf.format(yr[i.dataset.y])
+        }
+        u.hooks.setScale.push((p, k) => { if (k === 'y') show() })
+        const setFixed = fix => {
+            st.yr.set(key, fix)
             // min/max null = neu skalieren, dabei bestimmt yRangeFn den Bereich. (Feste Zahlen hier wuerden uPlot
             // genau diesen Bereich setzen lassen, ohne yRangeFn aufzurufen.)
             u.setScale('y', { min: null, max: null })
+            show() // Farbe auch, wenn sich der Bereich nicht aendert (dann kein setScale-Hook)
         }
-        const fromInputs = () => apply(ins.map(i => parseNum(i.value)))
+        const onEdit = inp => {
+            // geaenderte Felder: dieses und noch rot markierte (ungueltige Eingabe von vorher, z. B. min >= max)
+            const edited = ins.filter(i => i === inp || i.classList.contains('lv-bad'))
+            // unveraendert (z. B. Enter im grauen Feld): bleibt automatisch, alte Fehlermarkierung weg
+            if (edited.every(i => i.value.trim() === i.dataset.shown)) { show(); return }
+            const fix = { ...fixed() }
+            for (const i of edited) fix[i.dataset.y] = parseNum(i.value)
+            const bad = ins.filter(i => Number.isNaN(fix[i.dataset.y]))
+            if (!bad.length && fix.min != null && fix.max != null && fix.min >= fix.max) bad.push(...ins)
+            for (const i of ins) i.classList.toggle('lv-bad', bad.includes(i))
+            if (!bad.length) setFixed(fix)
+        }
         ins.forEach(i => {
-            i.addEventListener('change', fromInputs)
-            i.addEventListener('keydown', ev => { if (ev.key === 'Enter') fromInputs() })
+            i.addEventListener('change', () => onEdit(i))
+            i.addEventListener('keydown', ev => { if (ev.key === 'Enter') onEdit(i) })
         })
-        // auto: Bereich aus den sichtbaren Kanaelen im gezeigten Zeitraum
-        box.querySelector('button[data-y="auto"]').addEventListener('click', () => apply([null, null]))
-        // Start: vorgegebene Grenzen (Optionen oder vorherige Eingabe), fehlende aus den ganzen Daten berechnen
-        const cur = st.yr.get(key)
-        apply([cur?.min ?? null, cur?.max ?? null], true)
+        box.querySelector('button[data-y="auto"]').addEventListener('click', () => setFixed({ min: null, max: null }))
+        show()
     }
 
     function renderCharts(s, tm, theme) {
@@ -895,9 +883,13 @@ export function createViewer(el, opts = {}) {
         get series() { return st.series },
         get layout() { return st.layout },
         get tiles() { return st.tiles },
-        // y-Bereich des kombinierten Diagramms bzw. aller Diagramme { <Gruppen-Key>: { min, max } }
-        get yRange() { return { ...(st.yr.get(ALL_KEY) ?? { min: null, max: null }) } },
-        get yRanges() { return Object.fromEntries([...st.yr].map(([k, v]) => [k, { ...v }])) },
+        // y-Bereich des kombinierten Diagramms bzw. aller Diagramme { <Gruppen-Key>: { min, max } }: bei aufgebauten
+        // Diagrammen der gezeigte Bereich, sonst die eingegebenen Grenzen (null = automatisch)
+        get yRange() { return { ...(st.ycur.get(ALL_KEY) ?? st.yr.get(ALL_KEY) ?? { min: null, max: null }) } },
+        get yRanges() {
+            const keys = new Set([...st.yr.keys(), ...st.ycur.keys()])
+            return Object.fromEntries([...keys].map(k => [k, { ...(st.ycur.get(k) ?? st.yr.get(k)) }]))
+        },
     }
     return api
 }

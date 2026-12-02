@@ -222,6 +222,11 @@
     outline-offset: 1px;
 }
 
+/* automatische Grenze (folgt Zoom/Kanalauswahl); eingegebene Zahlen in normaler Farbe */
+.lv-yr input.lv-auto:not(:focus) {
+    color: var(--lv-muted);
+}
+
 .lv-yr input.lv-bad {
     border-color: var(--lv-warn);
 }

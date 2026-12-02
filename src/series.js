@@ -83,26 +83,39 @@ function isolatedIdx(data) {
     return res
 }
 
-/* Runder y-Bereich fuer die Werte lo..hi (Knopf 'auto' im kombinierten Diagramm) -> [min, max], ohne Werte null.
- * Untergrenze in der Regel 0: nur nicht, wenn Werte negativ sind oder so hoch liegen, dass sie ab 0 weniger als ein
- * Viertel der Hoehe nutzen wuerden (lo > 3/4 hi, z. B. Luftdruck 1000-1010). Nur negative Werte: Obergrenze 0
- * (gespiegelt). Grenzen auf eine runde Schrittweite (1, 2, 2,5, 5 x 10^n, etwa 5 Schritte), mit etwas Rand. */
+/* Runder y-Bereich fuer die Werte lo..hi (automatischer Bereich der Diagramme) -> [min, max], ohne Werte null.
+ * Ziel: die Werte fuellen den groessten Teil der Hoehe, die Grenzen sind runde Zahlen.
+ * - Ab 0 nur, wenn das hoechstens ein Drittel der Hoehe kostet (kleinster Wert <= 1/3 des groessten, z. B.
+ *   Niederschlag 0-12, Bodenfeuchte 8-31); sonst eng um die Werte (Temperatur 15-25 -> 14-26, Luftdruck, Pegel).
+ *   Nur negative Werte gespiegelt (Obergrenze 0, wenn der groesste Wert >= 1/3 des kleinsten, z. B. -30..-5).
+ * - Grenzen auf Vielfache von 1, 2 oder 5 x 10^n, 3 bis 10 Schritte; gewaehlt wird die Schrittweite, bei der die
+ *   Werte den groessten Teil der Hoehe nutzen. Etwas Rand (3 %), damit Linien nicht am Rand kleben (nicht an der 0).
+ * - Konstante Werte: Wert in der Mitte, +- eine runde Stelle (5,89 -> 5,7-6). */
 export function niceRange(lo, hi) {
     if (lo == null || hi == null || !Number.isFinite(lo) || !Number.isFinite(hi)) return null
+    if (lo > hi) [lo, hi] = [hi, lo]
     if (lo === 0 && hi === 0) return [0, 1]
-    const zeroLo = lo >= 0 && hi > 0 && lo <= 0.75 * hi
-    const zeroHi = !zeroLo && hi <= 0 && lo < 0 && hi >= 0.75 * lo
+    const round = (v, step) => Number(v.toFixed(Math.max(0, -Math.floor(Math.log10(step) + 1e-9)))) + 0
+    if (lo === hi) {
+        const m = 10 ** Math.floor(Math.log10(Math.abs(lo) * 0.05))
+        return [round((Math.floor(lo / m + 1e-9) - 1) * m, m), round((Math.ceil(lo / m - 1e-9) + 1) * m, m)]
+    }
+    const eps = 1 + 1e-9 // z. B. 0,1..0,3: Rundungsfehler beim Dritteln nicht gegen die 0 entscheiden lassen
+    const zeroLo = lo >= 0 && 3 * lo <= hi * eps
+    const zeroHi = !zeroLo && hi <= 0 && 3 * hi >= lo * eps
     const a = zeroLo ? 0 : lo, b = zeroHi ? 0 : hi
-    const span = b - a || Math.abs(a) || 1
-    const raw = span / 5
-    const mag = 10 ** Math.floor(Math.log10(raw))
-    const step = [1, 2, 2.5, 5, 10].map(f => f * mag).find(s => s >= raw * 0.999)
-    const dec = Math.max(0, -Math.floor(Math.log10(step)) + 1)
-    const r = v => Number(v.toFixed(dec))
-    const pad = span * 0.02
-    const min = zeroLo ? 0 : r(Math.floor((a - pad) / step) * step)
-    const max = zeroHi ? 0 : r(Math.ceil((b + pad) / step) * step)
-    return [min, max]
+    const span = b - a
+    const pa = zeroLo ? 0 : a - span * 0.03, pb = zeroHi ? 0 : b + span * 0.03
+    const mag = 10 ** Math.floor(Math.log10(span))
+    let best = null
+    for (const m of [mag / 100, mag / 10, mag]) for (const f of [1, 2, 5]) {
+        const step = f * m
+        const n0 = Math.floor(pa / step + 1e-9), n1 = Math.ceil(pb / step - 1e-9)
+        if (n1 - n0 < 3 || n1 - n0 > 10) continue
+        const fill = span / ((n1 - n0) * step)
+        if (!best || fill > best.fill + 1e-9) best = { fill, step, n0, n1 }
+    }
+    return [round(best.n0 * best.step, best.step), round(best.n1 * best.step, best.step)]
 }
 
 /* Messkanaele nach SDI-12-Geraet (Adresse) gruppieren, fuer die Darstellung 'sdi'. series: Ergebnis von buildSeries().
