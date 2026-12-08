@@ -31,7 +31,8 @@ Verwendet in **enviLog** (Bluetooth-App) und als eigenständige Seite, z. B. auf
   den gezeigten Zeitraum und lässt sich verschieben, an den Rändern ziehen = Anfang/Ende ändern, daneben klicken =
   dorthin springen, ist alles gezeigt: Ziehen = Zeitraum wählen, Doppelklick = alles. ‹ › = ein Fenster früher /
   später. Mit der Tastatur: ← → (10 %, mit Umschalt ein ganzes Fenster), + − , Pos1/Ende, 0 = alles. Darüber der
-  gezeigte Zeitraum mit Dauer. Platz für eine eigene feste Kopfzeile der Host-Seite: `--lv-sticky-top`
+  gezeigte Zeitraum mit Dauer. Platz für eine eigene feste Kopfzeile der Host-Seite: `--lv-sticky-top` (ohne Angabe: bündig am oberen Rand des
+  scrollenden Bereichs, auch in einem Dialog mit Innenabstand)
 - am Handy/Tablet mit den Fingern: waagerecht wischen = Zeitachse verschieben, zwei Finger = zoomen, Doppeltipp =
   alles, Tippen = Werte an dieser Stelle; senkrecht wischen scrollt wie gewohnt die Seite. Mit Maus/Touchpad zusätzlich
   Strg + Rad (Touchpad: zwei Finger spreizen) = zoomen um die Mausposition, Umschalt + Rad oder waagerechtes Rad =
@@ -91,7 +92,7 @@ Optionen von `createViewer(el, opts)`:
 
 Farben lassen sich über CSS-Variablen `--lv-fg`, `--lv-muted`, `--lv-panel`, `--lv-border`, `--lv-grid`,
 `--lv-accent`, `--lv-btn` … am Container überschreiben, die Mindestbreite einer Kachel über `--lv-tile-min`
-(Standard `30em`), der Abstand der mitlaufenden Übersicht vom oberen Rand über `--lv-sticky-top` (Standard `0px`).
+(Standard `30em`), der Abstand der mitlaufenden Übersicht vom oberen Rand über `--lv-sticky-top` (Standard: bündig am oberen Rand des scrollenden Bereichs).
 
 Nur die Parser (ohne DOM, auch in Node):
 

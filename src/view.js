@@ -195,12 +195,26 @@ export function createViewer(el, opts = {}) {
     // die Flaeche aendert sich auch durch die Kanalliste daneben oder CSS, das spaeter wirkt
     const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
         el.classList.toggle('lv-narrow', el.clientWidth < NARROW)
+        stickyPad()
         for (const p of st.plots) {
             const w = p.root.parentElement?.clientWidth
             if (w && w !== p.width) p.setSize({ width: w, height: p.height })
         }
     }) : null
     ro?.observe(el)
+
+    // Die Uebersicht haftet oben im scrollenden Bereich. Scrollt nicht die Seite, sondern ein Element mit Innenabstand
+    // (z. B. ein Dialog), bliebe sie um diesen Abstand tiefer stehen und das Diagramm schiene darueber durch:
+    // den Abstand als --lv-pad-top melden, das CSS zieht ihn ab (--lv-sticky-top der Host-Seite geht vor)
+    function stickyPad() {
+        let pad = 0
+        for (let e = el.parentElement; e && e !== document.body && e !== document.documentElement; e = e.parentElement) {
+            const cs = getComputedStyle(e)
+            if (/auto|scroll|overlay/.test(cs.overflowY)) { pad = parseFloat(cs.paddingTop) || 0; break }
+        }
+        const v = pad + 'px'
+        if (el.style.getPropertyValue('--lv-pad-top') !== v) el.style.setProperty('--lv-pad-top', v)
+    }
 
     function themeName() {
         if (o.theme === 'light' || o.theme === 'dark') return o.theme
@@ -581,8 +595,15 @@ export function createViewer(el, opts = {}) {
     // Zeitraum als Text; am selben Tag steht das Datum nur einmal
     function rangeText(min, max, tm) {
         const a = parts(min, tm), b = parts(max, tm)
-        const same = a[0] === b[0] && a[1] === b[1] && a[2] === b[2]
-        return `${fmtTime(min, tm)} \u2013 ${same ? fmtTime(max, tm).split(' ').slice(1).join(' ') : fmtTime(max, tm)}`
+        // so kurz wie eindeutig (passt auch am Handy in eine Zeile): Sekunden nur unter einer Stunde, gleicher Tag ->
+        // Datum einmal, gleiches Jahr -> Jahr einmal
+        const sec = max - min < 3600
+        const de = locale === 'de-DE'
+        const day = (g, year) => de ? `${p2(g[2])}.${p2(g[1])}.${year ? g[0] : ''}` : `${year ? g[0] + '-' : ''}${p2(g[1])}-${p2(g[2])}`
+        const time = g => `${p2(g[3])}:${p2(g[4])}${sec ? ':' + p2(g[5]) : ''}`
+        if (a[0] === b[0] && a[1] === b[1] && a[2] === b[2]) return `${day(a, true)} ${time(a)} \u2013 ${time(b)}`
+        const sameYear = a[0] === b[0]
+        return `${day(a, !sameYear || !de)} ${time(a)} \u2013 ${day(b, !sameYear || de)} ${time(b)}`
     }
 
     // Marken der Uebersicht: [{ t, label }] in runden Schritten (Stunden, Tage, Monate, Jahre), hoechstens n Stueck
@@ -1116,7 +1137,7 @@ export function createViewer(el, opts = {}) {
                 <div class="lv-ov-main">
                     <div class="lv-ov-cap" title="${esc(t.overviewTip)}"><span class="lv-ov-range"></span><span class="lv-ov-dur"></span></div>
                     <div class="lv-ov-track" tabindex="0" role="slider" aria-label="${esc(t.overview)}" aria-valuemin="0"
-                        aria-valuemax="100"><canvas></canvas><div class="lv-ov-win"><i></i><i></i></div></div>
+                        aria-valuemax="100"><canvas style="position:absolute;inset:0;width:100%;height:100%"></canvas><div class="lv-ov-win"><i></i><i></i></div></div>
                 </div>
                 ${btn('step', 1, '\u203a', t.later, 'lv-ov-step')}
             </div>` : ''}
@@ -1268,6 +1289,7 @@ export function createViewer(el, opts = {}) {
         st.ov = null
         st.gen++
         el.classList.toggle('lv-narrow', el.clientWidth < NARROW)
+        stickyPad()
         vh = winH()
         vw = winW()
         t = texts(o.lang)

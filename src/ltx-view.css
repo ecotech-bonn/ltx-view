@@ -173,7 +173,7 @@
 /* ---------- Uebersicht: ganzer Zeitraum mit dem gezeigten Fenster; bleibt beim Scrollen oben stehen ---------- */
 .lv-ov {
     position: sticky;
-    top: var(--lv-sticky-top, 0px);
+    top: var(--lv-sticky-top, calc(0px - var(--lv-pad-top, 0px)));
     z-index: 20;
     display: flex;
     align-items: stretch;
