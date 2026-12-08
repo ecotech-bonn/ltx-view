@@ -9,17 +9,19 @@
  *   const v = createViewer(element, { lang: 'de' })
  *   v.setData({ edt: text, iparam: text })          // iparam optional
  *
- * Bedienung: Leiste oben = Diagramme ein/aus (sofort, Zoom bleibt), Kanalliste rechts am Diagramm = Kanal ein/aus,
- * Ziehen = Zeitbereich zoomen (alle Diagramme), Doppelklick = alles, Von/Bis = Zeitraum frei,
+ * Bedienung: Leiste oben = Diagramme ein/aus (sofort, Zoom bleibt), Kanalliste rechts am Diagramm = Kanal ein/aus
+ * (Doppelklick = nur dieser Kanal, Maus darueber = hervorheben),
+ * Ziehen = Zeitbereich zoomen (alle Diagramme), Doppelklick = alles, Zeitleiste = Schnellwahl, - / +, Von/Bis,
+ * Uebersicht ueber die ganze Messung (bleibt beim Scrollen oben): Fenster verschieben, Raender ziehen, < > = ein Fenster weiter,
  * Finger: wischen = verschieben, zwei Finger = zoomen, Doppeltipp = alles; Strg + Rad = zoomen, Umschalt + Rad = verschieben,
- * Cursor rastet auf Messpunkte ein, Werte am Cursor im schwebenden Feld (verschiebt das Layout nicht). Messpunkte als kleine Punkte auf der Kurve,
+ * Cursor rastet auf Messpunkte ein, Werte am Cursor im schwebenden Feld (verschiebt das Layout nicht) in allen Diagrammen. Messpunkte als kleine Punkte auf der Kurve,
  * sobald sie weit genug auseinander liegen (Zoom); einzelne Werte zwischen Luecken immer.
  */
 
 import uPlot from '../vendor/uplot/uPlot.esm.js'
 import { parseEdt, joinEdt, stripBom } from './edt.js'
 import { parseIparam } from './iparam.js'
-import { buildSeries, niceRange, sdiGroups } from './series.js'
+import { buildSeries, niceRange, sdiGroups, timePresets } from './series.js'
 import { texts } from './i18n.js'
 
 const PALETTE = ['#1f77b4', '#d62728', '#2ca02c', '#ff7f0e', '#9467bd', '#8c564b', '#e377c2', '#17becf', '#bcbd22', '#7f7f7f']
@@ -31,6 +33,8 @@ const PT_SPACE = 6 // Messpunkte erst zeigen, wenn sie mind. so weit (px) ausein
 const ALL_KEY = 'all' // Gruppe 'alle Messkanaele' (Darstellung 'all'); andere Keys beginnen mit 'ch:'/'hk:'/'sdi:'
 const LAYOUTS = ['all', 'unit', 'sdi']
 const normLayout = v => LAYOUTS.includes(v) ? v : 'unit'
+const OV_CHANS = 4 // max. Kurven in der Uebersicht
+const NARROW = 640 // Viewer schmaler (px): Von/Bis und Zeitzone aufklappbar statt immer sichtbar
 const AX_SIZE = 64 // Breite der y-Achse (Zahlen), in allen Diagrammen gleich -> Zeitachsen stehen untereinander
 
 /* Linie einer Reihe fuer uPlot (series.paths). An Luecken (null) wird die Linie abgesetzt; undefined (Kanal hat zu
@@ -112,6 +116,16 @@ function offText(sec) {
     return `UTC${sec < 0 ? '-' : '+'}${p2(Math.floor(a / 3600))}:${p2(Math.floor(a % 3600 / 60))}`
 }
 
+// Dauer eines Zeitraums, grob: "12 d", "3 d 4 h", "2 h 30 min", "41 min"
+function spanText(sec) {
+    sec = Math.round(sec)
+    const d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60)
+    if (d >= 10) return `${Math.round(sec / 86400)} d`
+    if (d) return h ? `${d} d ${h} h` : `${d} d`
+    if (h) return m ? `${h} h ${m} min` : `${h} h`
+    return m ? `${m} min` : `${sec} s`
+}
+
 function durText(sec) {
     if (sec % 86400 === 0) return `${sec / 86400} d`
     if (sec % 3600 === 0) return `${sec / 3600} h`
@@ -149,6 +163,9 @@ export function createViewer(el, opts = {}) {
         info: new WeakMap(), // Diagramm -> { hk, tiled, sec } (fuer die Hoehe nach einer Groessenaenderung des Fensters)
         sdi: [], // Gruppen der Darstellung 'sdi' (leer: keine SDI-Adressen bekannt)
         syncing: false, building: false, hover: null,
+        gen: 0, // Zaehler der Aufbauten (renderCharts), siehe makeNav
+        ov: null, // Uebersicht des aktuellen Aufbaus
+        whenOpen: false, // schmal: Von/Bis und Zeitzone aufgeklappt
         time: o.time ?? null,
         layout: normLayout(o.layout), // gewaehlt; gilt nur, wenn mit den Daten moeglich (curLayout)
         tiles: !!o.tiles, // Kacheln nebeneinander statt untereinander
@@ -177,6 +194,7 @@ export function createViewer(el, opts = {}) {
     // Diagrammbreite folgt der eigenen Flaeche (.lv-plot, wird je Diagramm beobachtet), nicht nur dem Container:
     // die Flaeche aendert sich auch durch die Kanalliste daneben oder CSS, das spaeter wirkt
     const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
+        el.classList.toggle('lv-narrow', el.clientWidth < NARROW)
         for (const p of st.plots) {
             const w = p.root.parentElement?.clientWidth
             if (w && w !== p.width) p.setSize({ width: w, height: p.height })
@@ -375,22 +393,28 @@ export function createViewer(el, opts = {}) {
     }
 
     // ---------- Werte am Cursor: schwebendes Feld im Diagramm (kein Einfluss auf das Layout) ----------
+    // In allen Diagrammen gleichzeitig: im Diagramm unter der Maus (bzw. dem getippten) mit Zeit und beim Zeiger,
+    // in den anderen an der Cursor-Linie auf Hoehe der Kurven nur die Werte - so liest man alle Groessen zum selben
+    // Zeitpunkt ab
     function updateTip(u, tm, nf) {
         const tip = st.tips.get(u)
         if (!tip) return
         const { left, top } = u.cursor
         const idx = u.cursor.idxs?.[0] ?? u.cursor.idx
-        if (st.hover !== u || idx == null || left == null || left < 0) {
+        const main = st.hover === u
+        const rows = []
+        if (idx != null && left != null && left >= 0) {
+            for (let i = 1; i < u.series.length; i++) {
+                if (!u.series[i].show) continue
+                const v = u.data[i][idx] // nur Werte genau an diesem Zeitpunkt
+                if (v !== undefined) rows.push([i, v])
+            }
+        }
+        if (idx == null || left == null || left < 0 || (!main && !rows.length)) {
             tip.hidden = true
             return
         }
-        const rows = []
-        for (let i = 1; i < u.series.length; i++) {
-            if (!u.series[i].show) continue
-            const v = u.data[i][idx] // nur Werte genau an diesem Zeitpunkt
-            if (v !== undefined) rows.push([i, v])
-        }
-        tip.innerHTML = `<div class="lv-tip-t">${esc(fmtTime(u.data[0][idx], tm))}</div>`
+        tip.innerHTML = (main ? `<div class="lv-tip-t">${esc(fmtTime(u.data[0][idx], tm))}</div>` : '')
             + rows.slice(0, TIP_ROWS).map(([i, v]) => `<div class="lv-tip-r"><i style="background:${color(i - 1)}"></i>`
                 + `<span>${esc(u.series[i].label)}</span><b>${v === null ? '–' : esc(nf.format(v))}</b></div>`).join('')
             + (rows.length > TIP_ROWS ? `<div class="lv-tip-more">${esc(t.more(rows.length - TIP_ROWS))}</div>` : '')
@@ -400,6 +424,10 @@ export function createViewer(el, opts = {}) {
         let x = left + 14
         if (x + w > W) x = left - w - 14
         let y = top + 14
+        if (!main) { // auf Hoehe der Messpunkte (Mittel), ohne Werte (nur Luecken) in der Mitte
+            const ys = rows.filter(r => r[1] !== null).map(r => u.valToPos(r[1], 'y'))
+            y = (ys.length ? ys.reduce((a, b) => a + b, 0) / ys.length : H / 2) - h / 2
+        }
         if (y + h > H) y = H - h
         tip.style.transform = `translate(${Math.max(0, Math.round(x))}px, ${Math.max(0, Math.round(y))}px)`
     }
@@ -431,28 +459,11 @@ export function createViewer(el, opts = {}) {
      *            bleibt beim Browser (CSS touch-action: pan-y) und scrollt die Seite; Tippen zeigt wie bisher die Werte.
      *   Rad:     Strg + Rad (Touchpad: zwei Finger spreizen) = zoomen um die Mausposition, Umschalt + Rad bzw.
      *            waagerechtes Rad = verschieben. Das Rad allein scrollt weiter die Seite.
-     * lim: { x0, x1, minSpan } Zeitbereich der Daten (das Fenster bleibt darin) und kleinstes Fenster beim Zoomen */
-    function bindNav(u, lim, setX) {
+     * nav: Zeitfenster (makeNav), gemeinsam mit Knoepfen und Uebersicht */
+    function bindNav(u, nav) {
         const over = u.over
-        const full = lim.x1 - lim.x0
+        const { full, win, zoomed, queue } = nav
         if (!(full > 0)) return
-        // Fenster der Breite span, in dem der Zeitpunkt t beim Anteil f der Breite steht (0 = links)
-        const win = (t, f, span) => {
-            const min = clamp(t - f * span, lim.x0, lim.x1 - span)
-            return [min, min + span]
-        }
-        // enger als minSpan nur, wenn es schon so eng ist (z. B. mit der Maus gezogen)
-        const zoomed = (span, k) => clamp(span * k, Math.min(lim.minSpan, span), full)
-        // hoechstens einmal je Bild neu zeichnen (alle Diagramme folgen)
-        let raf = 0, want = null
-        const queue = w => {
-            want = w
-            raf ||= requestAnimationFrame(() => {
-                raf = 0
-                const { min, max } = u.scales.x
-                if (st.plots.includes(u) && (want[0] !== min || want[1] !== max)) setX(want[0], want[1])
-            })
-        }
 
         const pts = new Map() // Finger auf dem Diagramm: pointerId -> { x, y }
         let g = null // Stand beim Aufsetzen bzw. Abheben eines Fingers
@@ -461,7 +472,7 @@ export function createViewer(el, opts = {}) {
         const dist = () => { const [a, b] = [...pts.values()]; return b ? Math.hypot(a.x - b.x, a.y - b.y) : 0 }
         const begin = () => {
             const r = over.getBoundingClientRect()
-            const { min, max } = u.scales.x
+            const [min, max] = nav.view()
             g = { left: r.left, w: r.width || 1, min, span: max - min, x: centerX(), d: dist() }
         }
         const end = ev => {
@@ -478,7 +489,7 @@ export function createViewer(el, opts = {}) {
             u.setCursor({ left: ev.clientX - r.left, top: ev.clientY - r.top }, true, true)
             if (lastTap && ev.timeStamp - lastTap.t < 350 && Math.hypot(ev.clientX - lastTap.x, ev.clientY - lastTap.y) < 30) {
                 lastTap = null
-                queue([lim.x0, lim.x1])
+                nav.all()
             } else lastTap = { t: ev.timeStamp, x: ev.clientX, y: ev.clientY }
         }
         over.addEventListener('pointerdown', ev => {
@@ -507,8 +518,7 @@ export function createViewer(el, opts = {}) {
         over.addEventListener('pointercancel', end)
 
         over.addEventListener('wheel', ev => {
-            // mehrere Schritte in einem Bild: auf dem noch nicht gezeichneten Fenster aufbauen
-            const [min, max] = raf ? want : [u.scales.x.min, u.scales.x.max]
+            const [min, max] = nav.view() // mehrere Schritte in einem Bild bauen aufeinander auf
             const span = max - min
             const unit = ev.deltaMode === 1 ? 33 : 1 // Firefox meldet das Mausrad in Zeilen
             if (ev.ctrlKey) {
@@ -524,6 +534,264 @@ export function createViewer(el, opts = {}) {
             ev.preventDefault()
             queue(win(min + dx / (over.clientWidth || 1) * span, 0, span))
         }, { passive: false })
+    }
+
+    /* Zeitfenster der Ansicht: eine Stelle fuer Knoepfe, Finger, Rad und Uebersicht. x0..x1 = Zeitbereich der Daten
+     * (das Fenster bleibt darin), minSpan = kleinstes Fenster beim Zoomen, cur() = gezeigtes Fenster [min, max],
+     * setX(min, max) setzt es, ok() = dieser Aufbau gilt noch (spaete Rueckrufe eines frueheren Aufbaus tun nichts) */
+    function makeNav(x0, x1, minSpan, cur, setX, ok) {
+        const full = x1 - x0
+        let raf = 0, want = null
+        const nav = {
+            x0, x1, full, minSpan,
+            // gezeigtes Fenster; ein gesetztes, noch nicht gezeichnetes hat Vorrang
+            view: () => raf ? want : cur(),
+            // Fenster der Breite span, in dem der Zeitpunkt t beim Anteil f der Breite steht (0 = links)
+            win(t, f, span) {
+                const min = clamp(t - f * span, x0, x1 - span)
+                return [min, min + span]
+            },
+            // enger als minSpan nur, wenn es schon so eng ist (z. B. mit der Maus gezogen)
+            zoomed: (span, k) => clamp(span * k, Math.min(minSpan, span), full),
+            // hoechstens einmal je Bild neu zeichnen (alle Diagramme folgen)
+            queue(w) {
+                want = w
+                raf ||= requestAnimationFrame(() => {
+                    raf = 0
+                    if (!ok()) return
+                    const [min, max] = cur()
+                    if (want[0] !== min || want[1] !== max) setX(want[0], want[1])
+                })
+            },
+            // um f Fensterbreiten verschieben (negativ = frueher)
+            shift(f) {
+                const [min, max] = nav.view()
+                nav.queue(nav.win(min + f * (max - min), 0, Math.min(max - min, full)))
+            },
+            // Zeitraum mal k (< 1 = hinein), der Zeitpunkt beim Anteil f der Breite bleibt stehen
+            zoom(k, f = 0.5) {
+                const [min, max] = nav.view()
+                nav.queue(nav.win(min + f * (max - min), f, nav.zoomed(max - min, k)))
+            },
+            all: () => nav.queue([x0, x1]),
+        }
+        return nav
+    }
+
+    // Zeitraum als Text; am selben Tag steht das Datum nur einmal
+    function rangeText(min, max, tm) {
+        const a = parts(min, tm), b = parts(max, tm)
+        const same = a[0] === b[0] && a[1] === b[1] && a[2] === b[2]
+        return `${fmtTime(min, tm)} \u2013 ${same ? fmtTime(max, tm).split(' ').slice(1).join(' ') : fmtTime(max, tm)}`
+    }
+
+    // Marken der Uebersicht: [{ t, label }] in runden Schritten (Stunden, Tage, Monate, Jahre), hoechstens n Stueck
+    function ovTicks(x0, x1, n, tm) {
+        const span = x1 - x0
+        const de = locale === 'de-DE'
+        const step = [3600, 3 * 3600, 6 * 3600, 12 * 3600, DAY, 2 * DAY, 7 * DAY, 14 * DAY, 30 * DAY, 91 * DAY, 182 * DAY, 365 * DAY]
+            .find(v => span / v <= Math.max(1, n)) ?? Math.ceil(span / (365 * DAY) / Math.max(1, n)) * 365 * DAY
+        const res = []
+        if (step >= 30 * DAY) { // Monatsanfaenge in der Anzeige-Zeitzone, jeder k-te Monat
+            const k = Math.round(step / (30 * DAY))
+            const g = parts(x0, tm)
+            for (let y = g[0], m = Math.floor((g[1] - 1) / k) * k; ; m += k) {
+                const ms = tm.utc ? Date.UTC(y, m, 1) : new Date(y, m, 1).getTime()
+                const tt = ms / 1000
+                if (tt > x1) break
+                if (tt < x0) continue
+                const p = parts(tt, tm)
+                res.push({ t: tt, label: k >= 12 ? String(p[0]) : t.months[p[1] - 1] + (p[1] === 1 || !res.length ? ' ' + p[0] : '') })
+            }
+            return res
+        }
+        // Vielfache des Schritts ab Mitternacht der Anzeige-Zeitzone
+        const off = tm.utc ? 0 : -new Date(x0 * 1000).getTimezoneOffset() * 60
+        for (let tt = Math.ceil((x0 + off) / step) * step - off; tt <= x1; tt += step) {
+            const p = parts(tt, tm)
+            const day = de ? `${p[2]}.${p[1]}.` : `${p[1]}/${p[2]}`
+            res.push({ t: tt, label: step >= DAY || (p[3] === 0 && p[4] === 0) ? day : `${p2(p[3])}:${p2(p[4])}` })
+        }
+        return res
+    }
+
+    /* Uebersicht: schmale Leiste ueber den GANZEN Zeitraum der Daten mit dem gezeigten Fenster (wie der Navigator in
+     * Boersen-/Zeitreihen-Diagrammen). Man sieht, wo man ist, und greift direkt zu: Fenster ziehen = verschieben,
+     * Raender ziehen = Zeitraum aendern, daneben ziehen = neuer Zeitraum, daneben klicken = dorthin, Doppelklick =
+     * alles; Tastatur: Pfeile, + / -, Pos1 / Ende, 0. Die Kurven sind die ersten Messkanaele, jede auf ihren eigenen
+     * Wertebereich gestreckt (es geht um den Verlauf, nicht um Werte). box: .lv-ov, xs: Zeiten (wie in den Diagrammen)
+     * -> { update(min, max), destroy() } */
+    function makeOverview(box, xs, s, tm, nav) {
+        const track = box.querySelector('.lv-ov-track'), can = track.querySelector('canvas')
+        const winEl = track.querySelector('.lv-ov-win')
+        const capR = box.querySelector('.lv-ov-range'), capD = box.querySelector('.lv-ov-dur')
+        const { x0, x1, full } = nav
+        const meas = s.channels.filter(c => !c.hk)
+        const chans = (meas.length ? meas : s.channels).slice(0, OV_CHANS)
+        const ext = chans.map(c => {
+            let lo = Infinity, hi = -Infinity
+            for (const v of c.data) if (typeof v === 'number') { if (v < lo) lo = v; if (v > hi) hi = v }
+            return [lo, hi]
+        })
+        const draw = () => {
+            const W = track.clientWidth, H = track.clientHeight
+            if (!W || !H) return
+            const dpr = devicePixelRatio || 1
+            can.width = Math.round(W * dpr)
+            can.height = Math.round(H * dpr)
+            const ctx = can.getContext('2d')
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+            ctx.clearRect(0, 0, W, H)
+            const muted = cssVar('--lv-muted', '#8a8d91')
+            const px = v => (v - x0) / full * (W - 1)
+            // Zeitmarken: Strich ueber die Hoehe, Text unten
+            const labH = 11, top = 3, plotH = Math.max(4, H - labH - top - 3)
+            ctx.font = `10px ${getComputedStyle(el).fontFamily || 'sans-serif'}`
+            ctx.textBaseline = 'bottom'
+            ctx.fillStyle = muted
+            ctx.strokeStyle = cssVar('--lv-grid', '#e6e7e8')
+            ctx.lineWidth = 1
+            let free = 0 // bis hier reicht der vorige Text
+            for (const tk of ovTicks(x0, x1, Math.floor(W / 80), tm)) {
+                const x = Math.round(px(tk.t)) + 0.5
+                ctx.beginPath()
+                ctx.moveTo(x, 0)
+                ctx.lineTo(x, H)
+                ctx.stroke()
+                const w = ctx.measureText(tk.label).width
+                if (x + 3 < free || x + 3 + w > W) continue
+                ctx.fillText(tk.label, x + 3, H - 1)
+                free = x + 3 + w + 8
+            }
+            // Kurven: je Pixelspalte nur Min/Max, an Luecken abgesetzt (wie gapPaths)
+            ctx.strokeStyle = muted
+            ctx.globalAlpha = chans.length > 1 ? 0.6 : 0.85
+            chans.forEach((c, k) => {
+                const [lo, hi] = ext[k]
+                if (!(hi >= lo)) return
+                const sy = v => top + (hi > lo ? 1 - (v - lo) / (hi - lo) : 0.5) * plotH
+                ctx.beginPath()
+                let pen = false, col = -1, cLo = 0, cHi = 0, cLast = 0
+                const flush = () => {
+                    if (col < 0 || cLo === cHi) return
+                    ctx.lineTo(col + 0.5, cLo)
+                    ctx.lineTo(col + 0.5, cHi)
+                    ctx.lineTo(col + 0.5, cLast)
+                }
+                for (let i = 0; i < xs.length; i++) {
+                    const v = c.data[i]
+                    if (v === undefined) continue
+                    if (v === null) { flush(); col = -1; pen = false; continue }
+                    const x = Math.round(px(xs[i])), y = sy(v)
+                    if (pen && x === col) {
+                        if (y < cLo) cLo = y
+                        if (y > cHi) cHi = y
+                        cLast = y
+                        continue
+                    }
+                    flush()
+                    if (pen) ctx.lineTo(x + 0.5, y)
+                    else ctx.moveTo(x + 0.5, y)
+                    pen = true
+                    col = x
+                    cLo = cHi = cLast = y
+                }
+                flush()
+                ctx.stroke()
+            })
+            ctx.globalAlpha = 1
+        }
+        const sizeObs = typeof ResizeObserver === 'function' ? new ResizeObserver(draw) : null
+        sizeObs?.observe(track)
+        draw()
+
+        // ---------- Zugriff: eine Stelle wertet aus, was unter dem Zeiger liegt (Rand, Fenster, daneben) ----------
+        const HIT = 10 // Griffbreite der Raender (px)
+        const posOf = ev => ev.clientX - track.getBoundingClientRect().left
+        const tAt = p => x0 + clamp(p / (track.clientWidth || 1), 0, 1) * full
+        const modeAt = p => {
+            const tr = track.getBoundingClientRect(), wr = winEl.getBoundingClientRect()
+            const p0 = wr.left - tr.left, p1 = wr.right - tr.left
+            if (p1 - p0 >= 3 * HIT) { // breites Fenster: Griffe innen und aussen am Rand
+                if (Math.abs(p - p0) <= HIT) return 'l'
+                if (Math.abs(p - p1) <= HIT) return 'r'
+            } else { // schmales Fenster: innen verschieben, Griffe nur aussen
+                if (p < p0 && p >= p0 - HIT) return 'l'
+                if (p > p1 && p <= p1 + HIT) return 'r'
+            }
+            // zeigt das Fenster alles, gibt es nichts zu verschieben: Ziehen waehlt einen neuen Zeitraum
+            return p >= p0 && p <= p1 && !winEl.classList.contains('lv-ov-full') ? 'move' : 'new'
+        }
+        let drag = null
+        track.addEventListener('pointerdown', ev => {
+            if (ev.pointerType === 'mouse' && ev.button !== 0) return
+            const p = posOf(ev), [a, b] = nav.view()
+            drag = { id: ev.pointerId, mode: modeAt(p), p, a, b, t: tAt(p), moved: false }
+            track.setPointerCapture?.(ev.pointerId)
+            track.dataset.drag = drag.mode
+        })
+        track.addEventListener('pointermove', ev => {
+            const p = posOf(ev)
+            if (!drag) {
+                if (ev.pointerType === 'mouse') track.dataset.cur = modeAt(p)
+                return
+            }
+            if (ev.pointerId !== drag.id) return
+            const dx = p - drag.p
+            if (!drag.moved && Math.abs(dx) < 3) return // Klick/Tippen, noch kein Ziehen
+            drag.moved = true
+            const dt = dx / (track.clientWidth || 1) * full, { a, b } = drag
+            const least = Math.min(nav.minSpan, b - a)
+            if (drag.mode === 'move') nav.queue(nav.win(a + dt, 0, Math.min(b - a, full)))
+            else if (drag.mode === 'l') nav.queue([clamp(a + dt, x0, b - least), b])
+            else if (drag.mode === 'r') nav.queue([a, clamp(b + dt, a + least, x1)])
+            else {
+                const t2 = tAt(p)
+                nav.queue(nav.win(Math.min(drag.t, t2), 0, clamp(Math.abs(t2 - drag.t), nav.minSpan, full)))
+            }
+        })
+        const end = ev => {
+            if (!drag || ev.pointerId !== drag.id) return
+            const d = drag
+            drag = null
+            delete track.dataset.drag
+            // Klick neben das Fenster: Fenster dorthin (Mitte auf den Klick)
+            if (ev.type === 'pointerup' && !d.moved && d.mode === 'new') nav.queue(nav.win(d.t, 0.5, Math.min(d.b - d.a, full)))
+        }
+        track.addEventListener('pointerup', end)
+        track.addEventListener('pointercancel', end)
+        track.addEventListener('dblclick', () => nav.all())
+        track.addEventListener('keydown', ev => {
+            const k = ev.key
+            if (k === 'ArrowLeft' || k === 'ArrowRight') nav.shift((k === 'ArrowLeft' ? -1 : 1) * (ev.shiftKey ? 1 : 0.1))
+            else if (k === '+' || k === 'ArrowUp') nav.zoom(0.5)
+            else if (k === '-' || k === 'ArrowDown') nav.zoom(2)
+            else if (k === 'Home') nav.shift(-1e9)
+            else if (k === 'End') nav.shift(1e9)
+            else if (k === '0') nav.all()
+            else return
+            ev.preventDefault()
+        })
+        box.querySelectorAll('.lv-ov-step').forEach(b => b.addEventListener('click', () => nav.shift(Number(b.dataset.step))))
+
+        return {
+            update(min, max) {
+                const a = clamp(min, x0, x1), b = clamp(max, x0, x1)
+                // schmal bleibt das Fenster 8 px breit (CSS) und darf dabei rechts nicht aus der Leiste laufen
+                winEl.style.left = `min(${(a - x0) / full * 100}%, calc(100% - 8px))`
+                winEl.style.width = `${Math.max(0, b - a) / full * 100}%`
+                winEl.classList.toggle('lv-ov-full', a <= x0 && b >= x1)
+                winEl.classList.toggle('lv-ov-slim', (b - a) / full * track.clientWidth < 26) // zu schmal fuer Griffe
+                capR.textContent = rangeText(min, max, tm)
+                capD.textContent = spanText(max - min)
+                track.setAttribute('aria-valuenow', String(Math.round(((a + b) / 2 - x0) / full * 100)))
+                track.setAttribute('aria-valuetext', `${capR.textContent} (${capD.textContent})`)
+                const eps = Math.max(1, full * 1e-6)
+                box.querySelector('[data-step="-1"]').disabled = min <= x0 + eps
+                box.querySelector('[data-step="1"]').disabled = max >= x1 - eps
+            },
+            destroy: () => sizeObs?.disconnect(),
+        }
     }
 
     function makePlot(g, xs, mount, tm, markers, theme, onRange, height) {
@@ -676,7 +944,7 @@ export function createViewer(el, opts = {}) {
     // Kanalliste rechts am Diagramm: Kanal ein/aus (ohne Neuaufbau)
     function legendHtml(g) {
         const off = st.off.get(g.key)
-        let html = g.channels.map((c, i) => `<li><button type="button" data-i="${i + 1}" aria-pressed="${!off.has(c.ch)}">`
+        let html = g.channels.map((c, i) => `<li><button type="button" data-i="${i + 1}" aria-pressed="${!off.has(c.ch)}" title="${esc(t.soloTip)}">`
             + `<i style="background:${color(i)}"></i><span>${esc(seriesLabel(g, c))}</span></button></li>`).join('')
         if (g.channels.length > 3) {
             html = `<li class="lv-leg-all"><button type="button" data-all="1">${esc(t.selAll)}</button>`
@@ -694,10 +962,29 @@ export function createViewer(el, opts = {}) {
             ul.querySelector(`[data-i="${i}"]`).setAttribute('aria-pressed', String(show))
             if (u.series[i].show !== show) u.setSeries(i, { show })
         }
-        ul.querySelectorAll('[data-i]').forEach(b => b.addEventListener('click', () => {
+        ul.querySelectorAll('[data-i]').forEach(b => {
             const i = Number(b.dataset.i)
-            set(i, !u.series[i].show)
-        }))
+            let hov = false // Maus steht auf dem Eintrag
+            b.addEventListener('click', () => {
+                set(i, !u.series[i].show)
+                if (hov) u.setSeries(u.series[i].show ? i : null, { focus: true })
+            })
+            // Doppelklick: nur dieser Kanal; ist er schon der einzige, wieder alle. (Die zwei Klicks davor haben ihn
+            // aus- und wieder eingeschaltet.)
+            b.addEventListener('dblclick', () => {
+                const only = u.series.every((sr, k) => k === 0 || sr.show === (k === i))
+                u.batch(() => g.channels.forEach((c, k) => set(k + 1, only || k + 1 === i)))
+            })
+            // Maus ueber dem Eintrag: Kurve hervorheben, die anderen blasser
+            b.addEventListener('pointerenter', ev => {
+                hov = ev.pointerType === 'mouse'
+                if (hov && u.series[i].show) u.setSeries(i, { focus: true })
+            })
+            b.addEventListener('pointerleave', () => {
+                hov = false
+                u.setSeries(null, { focus: true }) // ohne Kanal: Hervorhebung aufheben
+            })
+        })
         ul.querySelectorAll('[data-all]').forEach(b => b.addEventListener('click', () => {
             const show = b.dataset.all === '1'
             u.batch(() => g.channels.forEach((c, k) => set(k + 1, show)))
@@ -776,7 +1063,8 @@ export function createViewer(el, opts = {}) {
         const timeOpts = []
         if (Number.isInteger(ip?.utcOffset)) timeOpts.push(['logger', t.loggerTime(offText(ip.utcOffset))])
         timeOpts.push(['utc', t.utc], ['local', t.localTime])
-        const ranges = [30, 7, 1].filter(d => d * DAY < span)
+        const presets = timePresets(span, s.stats.step)
+        const hasNav = span > 0 // ein einziger Zeitpunkt: nichts zu zoomen oder zu verschieben
 
         const groups = viewGroups(s)
         const layouts = layoutsOf(s), layout = curLayout(s)
@@ -806,9 +1094,16 @@ export function createViewer(el, opts = {}) {
             selHtml = `<div class="lv-sel" role="group" aria-label="${esc(t.charts)}">${layoutRow}${row(false)}${row(true)}</div>`
         }
 
-        el.innerHTML = headHtml(s, tm) + selHtml + `<div class="lv-bar">
-                <div class="lv-ranges"><button type="button" data-days="0">${esc(t.all)}</button>${ranges.map(d =>
-                    `<button type="button" data-days="${d}">${esc(t.days(d))}</button>`).join('')}</div>
+        // Zeitleiste: Schnellwahl (zeigt, was gerade gilt), Zoom, Von/Bis, Zeitzone. Schmal (Handy) sind Von/Bis und
+        // Zeitzone hinter dem Knopf "Zeitraum" - der gezeigte Zeitraum steht ohnehin in der Uebersicht darunter
+        const btn = (attr, v, label, tip, cls) => `<button type="button"${cls ? ` class="${cls}"` : ''} data-${attr}="${v}"`
+            + `${tip ? ` title="${esc(tip)}" aria-label="${esc(tip)}"` : ' aria-pressed="false"'}>${esc(label)}</button>`
+        el.innerHTML = headHtml(s, tm) + selHtml + `<div class="lv-bar${st.whenOpen ? ' lv-open' : ''}">
+                <div class="lv-ranges" role="group" aria-label="${esc(t.period)}">${btn('span', 0, t.all)}${presets.map(d =>
+                    btn('span', d, d % DAY ? t.hours(d / 3600) : t.days(d / DAY))).join('')}</div>
+                ${hasNav ? `<div class="lv-zoom" role="group" aria-label="${esc(t.zoom)}">${btn('zoom', 2, '\u2212', t.zoomOut)}${
+                    btn('zoom', 0.5, '+', t.zoomIn)}</div>` : ''}
+                <button type="button" class="lv-when" aria-expanded="${!!st.whenOpen}">${esc(t.period)}</button>
                 <div class="lv-span">
                     <label>${esc(t.from)} <input type="datetime-local" class="lv-from" step="60"></label>
                     <label>${esc(t.to)} <input type="datetime-local" class="lv-to" step="60"></label>
@@ -816,15 +1111,35 @@ export function createViewer(el, opts = {}) {
                 <label class="lv-tz">${esc(t.timeZone)} <select>${timeOpts.map(([v, l]) =>
                     `<option value="${v}"${v === tm.mode ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
             </div>
+            ${hasNav ? `<div class="lv-ov" role="group" aria-label="${esc(t.overview)}">
+                ${btn('step', -1, '\u2039', t.earlier, 'lv-ov-step')}
+                <div class="lv-ov-main">
+                    <div class="lv-ov-cap" title="${esc(t.overviewTip)}"><span class="lv-ov-range"></span><span class="lv-ov-dur"></span></div>
+                    <div class="lv-ov-track" tabindex="0" role="slider" aria-label="${esc(t.overview)}" aria-valuemin="0"
+                        aria-valuemax="100"><canvas></canvas><div class="lv-ov-win"><i></i><i></i></div></div>
+                </div>
+                ${btn('step', 1, '\u203a', t.later, 'lv-ov-step')}
+            </div>` : ''}
             <div class="lv-panels"></div>`
 
         const fromEl = el.querySelector('.lv-from')
         const toEl = el.querySelector('.lv-to')
         const x0 = s.stats.t0 + tm.shift, x1 = s.stats.t1 + tm.shift
-        // Zoom/Knoepfe -> Von/Bis und gemerkter Zeitraum
+        const presetBtns = [...el.querySelectorAll('.lv-ranges [data-span]')]
+        const zoomBtns = [...el.querySelectorAll('.lv-zoom [data-zoom]')]
+        let ov = null // Uebersicht (unten angelegt, sobald xs feststeht)
+        // Zoom/Knoepfe -> Von/Bis, Schnellwahl, Uebersicht und gemerkter Zeitraum
         const onRange = (min, max) => {
             if (st.building || min == null || max == null) return
             st.range = { min: min - tm.shift, max: max - tm.shift }
+            const eps = Math.max(1, span * 1e-6), atStart = min <= x0 + eps, atEnd = max >= x1 - eps
+            // Schnellwahl gedrueckt, wenn genau sie gilt: "Alles" bzw. die letzten n Tage/Stunden
+            for (const b of presetBtns) {
+                const d = Number(b.dataset.span)
+                b.setAttribute('aria-pressed', String(d ? atEnd && Math.abs(max - min - d) <= eps : atStart && atEnd))
+            }
+            for (const b of zoomBtns) b.disabled = Number(b.dataset.zoom) > 1 ? atStart && atEnd : max - min <= lim.minSpan + eps
+            ov?.update(min, max)
             // Felder zeigen ganze Minuten: Von ab-, Bis aufgerundet. Sonst schneidet das Aendern von "Von" die Werte
             // der letzten angebrochenen Minute ab (Bis wird dabei aus dem Feld gelesen)
             if (document.activeElement !== fromEl) fromEl.value = toInput(min, tm)
@@ -836,8 +1151,11 @@ export function createViewer(el, opts = {}) {
             if (st.plots.length) st.plots[0].setScale('x', { min, max }) // Hook uebertraegt auf alle
             else onRange(min, max) // kein Diagramm gewaehlt: Zeitraum trotzdem merken
         }
-        // Finger/Rad: Fenster bleibt in den Daten, Zoomen bis auf wenige Messabstaende
+        // Fenster bleibt in den Daten, Zoomen bis auf wenige Messabstaende
         const lim = { x0, x1, minSpan: Math.min(x1 - x0, Math.max(10, 4 * (s.stats.step || 60))) }
+        const gen = ++st.gen
+        const nav = makeNav(x0, x1, lim.minSpan,
+            () => st.range ? [st.range.min + tm.shift, st.range.max + tm.shift] : [x0, x1], setX, () => st.gen === gen)
         const applyInputs = () => {
             const a = fromInput(fromEl.value, tm), b = fromInput(toEl.value, tm)
             const ok = a !== null && b !== null && a < b
@@ -847,10 +1165,17 @@ export function createViewer(el, opts = {}) {
         }
         fromEl.addEventListener('change', applyInputs)
         toEl.addEventListener('change', applyInputs)
-        el.querySelectorAll('.lv-ranges [data-days]').forEach(b => b.addEventListener('click', () => {
-            const d = Number(b.dataset.days)
-            setX(d ? Math.max(x0, x1 - d * DAY) : x0, x1)
-        }))
+        for (const b of presetBtns) b.addEventListener('click', () => {
+            const d = Number(b.dataset.span)
+            setX(d ? Math.max(x0, x1 - d) : x0, x1)
+        })
+        for (const b of zoomBtns) b.addEventListener('click', () => nav.zoom(Number(b.dataset.zoom)))
+        const whenBtn = el.querySelector('.lv-when')
+        whenBtn.addEventListener('click', () => {
+            st.whenOpen = !st.whenOpen
+            whenBtn.setAttribute('aria-expanded', String(st.whenOpen))
+            whenBtn.parentElement.classList.toggle('lv-open', st.whenOpen)
+        })
         el.querySelector('.lv-tz select').addEventListener('change', ev => { st.time = ev.target.value; render() })
 
         const markers = []
@@ -859,6 +1184,7 @@ export function createViewer(el, opts = {}) {
 
         const xs = tm.shift ? s.x.map(v => v + tm.shift) : s.x
         const panels = el.querySelector('.lv-panels')
+        if (hasNav) st.ov = ov = makeOverview(el.querySelector('.lv-ov'), xs, s, tm, nav)
 
         // Diagramme (neu) aufbauen, z. B. nach Ein-/Ausschalten in der Leiste; Zeitraum bleibt.
         // Je Bereich (Messwerte, Geraetewerte) ein Behaelter .lv-group; als Kacheln (.lv-tiles) nur, wenn der Bereich
@@ -897,7 +1223,7 @@ export function createViewer(el, opts = {}) {
                 st.plots.push(u)
                 st.info.set(u, { hk: g.hk, tiled: tiled(g.hk), sec })
                 ro?.observe(mount)
-                bindNav(u, lim, setX)
+                bindNav(u, nav)
                 bindLegend(sec.querySelector('.lv-legend'), u, g)
                 bindYRange(sec.querySelector('.lv-yr'), u, g.key)
             }
@@ -938,6 +1264,10 @@ export function createViewer(el, opts = {}) {
     function render() {
         if (cssWait) drawnEarly = true
         destroyPlots()
+        st.ov?.destroy()
+        st.ov = null
+        st.gen++
+        el.classList.toggle('lv-narrow', el.clientWidth < NARROW)
         vh = winH()
         vw = winW()
         t = texts(o.lang)
@@ -1024,6 +1354,8 @@ export function createViewer(el, opts = {}) {
         destroy() {
             dead = true
             destroyPlots()
+            st.ov?.destroy()
+            st.gen++
             ro?.disconnect()
             mql?.removeEventListener?.('change', onScheme)
             if (typeof removeEventListener === 'function') removeEventListener('resize', onWinResize)

@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { parseEdt, parseValue, joinEdt } from '../src/edt.js'
 import { parseIparam } from '../src/iparam.js'
-import { buildSeries, niceRange, findGaps, sdiGroups } from '../src/series.js'
+import { buildSeries, niceRange, findGaps, sdiGroups, timePresets } from '../src/series.js'
 
 const EX1 = `<NEW>
 <NT AUTO OK(6)>
@@ -221,4 +221,15 @@ test('sdiGroups: one group per SDI address in channel order, channels without SD
     ])
     assert.ok(g.every(x => !x.hk))
     assert.deepEqual(sdiGroups(buildSeries(edt, null)), []) // ohne iparam keine SDI-Adressen
+})
+
+test('timePresets: at most three periods shorter than the data and long enough for the interval', () => {
+    const D = 86400
+    assert.deepEqual(timePresets(30 * D - 600, 600), [7 * D, D, 6 * 3600]) // 30 days, 10 min
+    assert.deepEqual(timePresets(400 * D, 600), [30 * D, 7 * D, D])
+    assert.deepEqual(timePresets(3 * D, 60), [D, 6 * 3600, 3600])
+    assert.deepEqual(timePresets(3 * D, 3600), [D]) // 6 h = 6 values: too few
+    assert.deepEqual(timePresets(40 * D, D), [30 * D]) // daily values
+    assert.deepEqual(timePresets(1800, 10), [])
+    assert.deepEqual(timePresets(0), [])
 })

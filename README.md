@@ -21,14 +21,23 @@ Verwendet in **enviLog** (Bluetooth-App) und als eigenständige Seite, z. B. auf
   nur ein Diagramm, bleibt es groß
 - Leiste oben: Diagramme per Klick ein-/ausschalten, wirkt sofort (Zoom/Zeitraum bleibt); vorgewählt sind die
   Messwert-Diagramme
-- Kanalliste rechts neben jedem Diagramm (schmal/Handy und Kacheln: darunter): Kanal ein/aus, ab 4 Kanälen „Alle“/„Keine“
-- gemeinsame Zeitachse: Ziehen = zoomen (alle Diagramme), Doppelklick = alles, Knöpfe Alles / 30 / 7 / 1 Tag(e),
-  Zeitraum frei über Von/Bis
+- Kanalliste rechts neben jedem Diagramm (schmal/Handy und Kacheln: darunter): Klick = Kanal ein/aus, Doppelklick =
+  nur dieser Kanal (noch einmal = wieder alle), Maus darüber = Kurve hervorheben; ab 4 Kanälen „Alle“/„Keine“
+- gemeinsame Zeitachse: Ziehen = zoomen (alle Diagramme), Doppelklick = alles. Zeitleiste: Schnellwahl (Alles und bis
+  zu drei passende Zeiträume aus 30 Tage / 7 Tage / 1 Tag / 6 h / 1 h, je nach Datenlänge und Messabstand; der
+  gezeigte ist markiert), − / + (Zeitraum verdoppeln / halbieren), Zeitraum frei über Von/Bis (schmal/Handy hinter
+  dem Knopf „Zeitraum“, zusammen mit der Zeitzone)
+- Übersicht über die ganze Messung (die ersten vier Messkanäle, bleibt beim Scrollen oben stehen): das Fenster zeigt
+  den gezeigten Zeitraum und lässt sich verschieben, an den Rändern ziehen = Anfang/Ende ändern, daneben klicken =
+  dorthin springen, ist alles gezeigt: Ziehen = Zeitraum wählen, Doppelklick = alles. ‹ › = ein Fenster früher /
+  später. Mit der Tastatur: ← → (10 %, mit Umschalt ein ganzes Fenster), + − , Pos1/Ende, 0 = alles. Darüber der
+  gezeigte Zeitraum mit Dauer. Platz für eine eigene feste Kopfzeile der Host-Seite: `--lv-sticky-top`
 - am Handy/Tablet mit den Fingern: waagerecht wischen = Zeitachse verschieben, zwei Finger = zoomen, Doppeltipp =
   alles, Tippen = Werte an dieser Stelle; senkrecht wischen scrollt wie gewohnt die Seite. Mit Maus/Touchpad zusätzlich
   Strg + Rad (Touchpad: zwei Finger spreizen) = zoomen um die Mausposition, Umschalt + Rad oder waagerechtes Rad =
   verschieben. Das Fenster bleibt innerhalb der Daten, gezoomt wird bis auf vier Messabstände
-- Werte am Cursor in einem schwebenden Feld (Layout bleibt ruhig)
+- Werte am Cursor in einem schwebenden Feld (Layout bleibt ruhig), gleichzeitig in allen Diagrammen: die Zeit steht
+  im Diagramm unter dem Zeiger, die anderen zeigen ihre Werte zu dieser Zeit neben ihren Kurven
 - Messpunkte als kleine Punkte auf der Kurve, sobald sie beim Zoomen weit genug auseinander liegen (≥ 6 px)
 - Zeitanzeige: Loggerzeit (UTC-Versatz aus iparam), UTC oder Ortszeit des Geräts
 - zwischen normalen Messabständen wird verbunden (linear), bei Aussetzern nicht: der normale Abstand wird je Kanal
@@ -82,7 +91,7 @@ Optionen von `createViewer(el, opts)`:
 
 Farben lassen sich über CSS-Variablen `--lv-fg`, `--lv-muted`, `--lv-panel`, `--lv-border`, `--lv-grid`,
 `--lv-accent`, `--lv-btn` … am Container überschreiben, die Mindestbreite einer Kachel über `--lv-tile-min`
-(Standard `30em`).
+(Standard `30em`), der Abstand der mitlaufenden Übersicht vom oberen Rand über `--lv-sticky-top` (Standard `0px`).
 
 Nur die Parser (ohne DOM, auch in Node):
 

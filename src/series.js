@@ -118,6 +118,13 @@ export function niceRange(lo, hi) {
     return [round(best.n0 * best.step, best.step), round(best.n1 * best.step, best.step)]
 }
 
+/* Schnellwahl-Zeitraeume (Sekunden, laengster zuerst) fuer Daten der Laenge span mit typischem Messabstand step:
+ * von 30 / 7 / 1 Tag(en), 6 h, 1 h die drei laengsten, die kuerzer sind als die Daten und mindestens 12
+ * Messabstaende zeigen (1 h bei 10-Minuten-Werten waere fast leer) */
+export function timePresets(span, step = 0) {
+    return [30 * 86400, 7 * 86400, 86400, 6 * 3600, 3600].filter(d => d < span && d >= 12 * step).slice(0, 3)
+}
+
 /* Messkanaele nach SDI-12-Geraet (Adresse) gruppieren, fuer die Darstellung 'sdi'. series: Ergebnis von buildSeries().
  * Adresse aus iparam wie im Kanalnamen: eigene Extra-Bytes, bei Cache-Kanaelen die des Sensors davor. Geraete in der
  * Reihenfolge ihrer kleinsten Kanalnummer, Kanaele ohne SDI-Adresse (anderer Sensor, Kanal fehlt im iparam) am Ende in

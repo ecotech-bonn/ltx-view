@@ -116,6 +116,218 @@
     outline-offset: 1px;
 }
 
+.lv-bar button:disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+
+/* Schnellwahl: gedrueckt = dieser Zeitraum gilt gerade */
+.lv-ranges button[aria-pressed="true"] {
+    font-weight: 600;
+    background: color-mix(in srgb, var(--lv-accent) 12%, var(--lv-panel));
+    border-color: color-mix(in srgb, var(--lv-accent) 55%, var(--lv-border));
+}
+
+.lv-zoom {
+    display: flex;
+    gap: 0.35em;
+}
+
+.lv-zoom button {
+    min-width: 2.3em;
+    font-weight: 600;
+}
+
+/* Knopf "Zeitraum" (klappt Von/Bis und Zeitzone auf): nur im schmalen Viewer */
+.lv-bar .lv-when {
+    display: none;
+    align-items: center;
+    gap: 0.45em;
+}
+
+.lv-when::after {
+    content: "";
+    border: 0.3em solid transparent;
+    border-top-color: currentColor;
+    border-bottom-width: 0;
+}
+
+.lv-when[aria-expanded="true"]::after {
+    transform: rotate(180deg);
+}
+
+.lv-narrow .lv-bar .lv-when {
+    display: inline-flex;
+}
+
+.lv-narrow .lv-bar:not(.lv-open) .lv-span,
+.lv-narrow .lv-bar:not(.lv-open) .lv-tz {
+    display: none;
+}
+
+.lv-narrow .lv-bar .lv-span,
+.lv-narrow .lv-bar .lv-tz {
+    flex-basis: 100%;
+}
+
+/* ---------- Uebersicht: ganzer Zeitraum mit dem gezeigten Fenster; bleibt beim Scrollen oben stehen ---------- */
+.lv-ov {
+    position: sticky;
+    top: var(--lv-sticky-top, 0px);
+    z-index: 20;
+    display: flex;
+    align-items: stretch;
+    gap: 0.4em;
+    background: var(--lv-panel);
+    border: 1px solid var(--lv-border);
+    border-radius: var(--lv-radius);
+    padding: 0.3em 0.4em 0.4em 0.4em;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.07);
+}
+
+/* sehr niedriges Fenster (Handy quer): nicht festhalten, sonst bleibt kaum Platz fuer das Diagramm */
+@media (max-height: 480px) {
+    .lv-ov {
+        position: static;
+    }
+}
+
+.lv-ov-step {
+    flex: none;
+    font: inherit;
+    font-size: 1.25em;
+    line-height: 1;
+    width: 1.7em;
+    color: var(--lv-fg);
+    background: var(--lv-btn);
+    border: 1px solid var(--lv-border);
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.lv-ov-step:hover:not(:disabled) {
+    background: var(--lv-btn-hover);
+}
+
+.lv-ov-step:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
+.lv-ov-step:focus-visible,
+.lv-ov-track:focus-visible {
+    outline: 2px solid var(--lv-accent);
+    outline-offset: 1px;
+}
+
+.lv-ov-main {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.2em;
+}
+
+.lv-ov-cap {
+    display: flex;
+    justify-content: space-between;
+    gap: 1em;
+    font-size: 0.8em;
+    color: var(--lv-muted);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+}
+
+.lv-ov-range {
+    color: var(--lv-fg);
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* senkrecht wischen scrollt die Seite, waagerecht geht an den Viewer (wie im Diagramm) */
+.lv-ov-track {
+    position: relative;
+    height: 44px;
+    border-radius: 6px;
+    overflow: hidden;
+    background: var(--lv-btn);
+    touch-action: pan-y;
+    user-select: none;
+    -webkit-user-select: none;
+    cursor: crosshair;
+}
+
+.lv-ov-track[data-cur="l"],
+.lv-ov-track[data-cur="r"],
+.lv-ov-track[data-drag="l"],
+.lv-ov-track[data-drag="r"] {
+    cursor: ew-resize;
+}
+
+.lv-ov-track[data-cur="move"] {
+    cursor: grab;
+}
+
+.lv-ov-track[data-drag="move"] {
+    cursor: grabbing;
+}
+
+.lv-ov-track canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+
+/* Fenster; der Schatten blendet alles daneben ab (die Leiste schneidet ihn ab) */
+.lv-ov-win {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    min-width: 8px;
+    box-sizing: border-box;
+    border: 1.5px solid var(--lv-accent);
+    border-radius: 5px;
+    background: color-mix(in srgb, var(--lv-accent) 9%, transparent);
+    box-shadow: 0 0 0 100vmax color-mix(in srgb, var(--lv-panel) 68%, transparent);
+    pointer-events: none;
+}
+
+/* Griffe an den Raendern */
+.lv-ov-win i {
+    position: absolute;
+    top: 50%;
+    width: 3px;
+    height: 16px;
+    margin-top: -8px;
+    border-radius: 2px;
+    background: var(--lv-accent);
+}
+
+.lv-ov-win i:first-child {
+    left: 2px;
+}
+
+.lv-ov-win i:last-child {
+    right: 2px;
+}
+
+/* sehr schmales Fenster: ein Balken ohne Griffe */
+.lv-ov-win.lv-ov-slim {
+    background: color-mix(in srgb, var(--lv-accent) 35%, transparent);
+}
+
+.lv-ov-win.lv-ov-slim i {
+    display: none;
+}
+
+.lv-narrow .lv-ov-step {
+    width: 1.35em;
+}
+
 .lv-tz {
     font-size: 0.9em;
     color: var(--lv-muted);
@@ -583,6 +795,11 @@
 .lv-tip-t {
     font-weight: 600;
     margin-bottom: 0.15em;
+}
+
+/* Kanal in der Kanalliste unter der Maus: seine Kurve bleibt kraeftig, die anderen werden blasser (uPlot focus) */
+.lv-legend button[aria-pressed="true"]:hover i {
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--lv-fg) 25%, transparent);
 }
 
 .lv-tip-r {
