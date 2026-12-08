@@ -917,7 +917,12 @@ export function createViewer(el, opts = {}) {
         }
         y.onShow(update)
         ;(u.hooks.setSeries ??= []).push(() => { if (shown() !== sig) draw() }) // Kanal ein/aus (nicht: nur hervorgehoben)
-        ;(u.hooks.setSize ??= []).push(place)
+        // nach einer Groessenaenderung erst im naechsten Bild: sie kommt aus dem ResizeObserver des Viewers, und solange
+        // das CSS noch laedt, aendert die Hoehe der Leiste die des Containers (Browser meldet sonst eine Schleife)
+        let placeRaf = 0
+        ;(u.hooks.setSize ??= []).push(() => {
+            if (!placeRaf) placeRaf = requestAnimationFrame(() => { placeRaf = 0; if (!dead) place() })
+        })
         const sizeObs = typeof ResizeObserver === 'function' ? new ResizeObserver(draw) : null
         sizeObs?.observe(track)
         place()
