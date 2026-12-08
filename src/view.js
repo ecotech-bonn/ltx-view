@@ -201,13 +201,31 @@ export function createViewer(el, opts = {}) {
         if (tiled) return hk ? clamp(Math.round(vh * 0.26), 180, 280) : clamp(Math.round(vh * 0.36), 220, 400)
         return hk ? clamp(Math.round(vh * 0.3), 200, 320) : clamp(Math.round(vh * 0.5), 300, 560)
     }
-    // Fensterhoehe deutlich anders (Handy gedreht, Fenster gezogen): automatische Hoehen nachfuehren. Kleine
-    // Aenderungen nicht - am Handy aendert schon die ein-/ausfahrende Adressleiste beim Scrollen die Hoehe
-    let hRaf = 0
+    // Kanallisten gleich breit, damit die Zeitachsen aller Diagramme untereinander stehen. Gemessen wird der
+    // breiteste Eintrag (gleich, ob die Liste gerade rechts oder - schmal - unter dem Diagramm steht)
+    function fitLegends(panels) {
+        panels.style.removeProperty('--lv-legw')
+        let legW = 0
+        for (const ul of panels.querySelectorAll('.lv-legend')) {
+            const cap = 15 * (parseFloat(getComputedStyle(ul).fontSize) || 12)
+            for (const li of ul.querySelectorAll('li:not(.lv-leg-all)')) legW = Math.max(legW, Math.min(cap, li.getBoundingClientRect().width))
+        }
+        if (legW) panels.style.setProperty('--lv-legw', Math.ceil(legW) + 'px')
+    }
+    // Fenstergroesse geaendert (Handy gedreht, Fenster gezogen). Breite: Kanallisten neu messen - die Host-Seite kann
+    // je nach Breite andere Schrift/Abstaende haben, die Liste waere sonst abgeschnitten (die Diagrammbreite selbst
+    // fuehrt der ResizeObserver nach). Hoehe: automatische Diagrammhoehen nachfuehren, aber nur bei deutlicher
+    // Aenderung - am Handy aendert schon die ein-/ausfahrende Adressleiste beim Scrollen die Hoehe
+    const winW = () => typeof innerWidth === 'number' ? innerWidth : 0
+    let vw = winW(), hRaf = 0
     const onWinResize = () => {
-        if (Math.abs(winH() - vh) < 100 || hRaf) return
+        if ((winW() === vw && Math.abs(winH() - vh) < 100) || hRaf) return
         hRaf = requestAnimationFrame(() => {
             hRaf = 0
+            const panels = el.querySelector('.lv-panels')
+            if (winW() !== vw && panels && st.plots.length) fitLegends(panels)
+            vw = winW()
+            if (Math.abs(winH() - vh) < 100) return
             vh = winH()
             for (const p of st.plots) {
                 const i = st.info.get(p)
@@ -872,16 +890,7 @@ export function createViewer(el, opts = {}) {
                 box.appendChild(sec)
                 built.push({ g, sec, height })
             }
-            // Kanallisten gleich breit, damit die Zeitachsen aller Diagramme untereinander stehen. Gemessen wird der
-            // breiteste Eintrag (gleich, ob die Liste gerade rechts oder - schmal - unter dem Diagramm steht)
-            panels.style.removeProperty('--lv-legw')
-            let legW = 0
-            for (const { sec } of built) {
-                const ul = sec.querySelector('.lv-legend')
-                const cap = 15 * (parseFloat(getComputedStyle(ul).fontSize) || 12)
-                for (const li of ul.querySelectorAll('li:not(.lv-leg-all)')) legW = Math.max(legW, Math.min(cap, li.getBoundingClientRect().width))
-            }
-            if (legW) panels.style.setProperty('--lv-legw', Math.ceil(legW) + 'px')
+            fitLegends(panels) // vor dem Aufbau der Diagramme: deren Breite haengt davon ab
             for (const { g, sec, height } of built) {
                 const mount = sec.querySelector('.lv-plot')
                 const u = makePlot(g, xs, mount, tm, markers, theme, onRange, height)
@@ -930,6 +939,7 @@ export function createViewer(el, opts = {}) {
         if (cssWait) drawnEarly = true
         destroyPlots()
         vh = winH()
+        vw = winW()
         t = texts(o.lang)
         locale = t === texts('de') ? 'de-DE' : 'en-GB'
         const theme = themeName()
