@@ -3,15 +3,15 @@
  * y-Achse ohne Trennung nach Einheiten (bis zu ~90 Kanaele: eine Achse je Einheit wird unlesbar) oder ein Diagramm je
  * SDI-12-Geraet ('sdi', Adresse aus iparam; ebenfalls eine y-Achse fuer alle Kanaele des Geraets). Der y-Bereich jedes
  * Diagramms steht als Zahlen in y min / y max im Diagrammkopf (aenderbar; "auto" berechnet runde Grenzen aus den
- * sichtbaren Werten, meist ab 0) und laesst sich mit der Leiste links neben der y-Achse schieben (makeYBar). Anordnung waehlbar: untereinander oder als Kacheln nebeneinander (je Bereich
+ * sichtbaren Werten, meist ab 0) und laesst sich mit der Leiste rechts am Diagramm schieben (makeYBar). Anordnung waehlbar: untereinander oder als Kacheln nebeneinander (je Bereich
  * Messwerte / Geraetewerte ein Raster, Spaltenzahl nach Breite).
  *
  *   const v = createViewer(element, { lang: 'de' })
  *   v.setData({ edt: text, iparam: text })          // iparam optional
  *
- * Bedienung: Leiste oben = Diagramme ein/aus (sofort, Zoom bleibt), Kanalliste rechts am Diagramm = Kanal ein/aus
+ * Bedienung: Leiste oben = Diagramme ein/aus (sofort, Zoom bleibt), Kanalliste links am Diagramm = Kanal ein/aus
  * (Doppelklick = nur dieser Kanal, Maus darueber = hervorheben),
- * Ziehen = Zeitbereich zoomen (alle Diagramme; y-Achse fest: Rechteck = Zeit und Werte, bindRect), Doppelklick = alles, Zeitleiste = Schnellwahl, - / +, Von/Bis,
+ * Ziehen = Zeitbereich zoomen (alle Diagramme; y-Achse fest: Rechteck = Zeit und Werte, bindRect), Doppelklick = alles (ganze Zeit, Werte wieder automatisch), Zeitleiste = Schnellwahl, - / +, Von/Bis,
  * Uebersicht ueber die ganze Messung (bleibt beim Scrollen oben): Fenster verschieben, Raender ziehen, < > = ein Fenster weiter,
  * Finger: wischen = verschieben, zwei Finger = zoomen, Doppeltipp = alles; Strg + Rad = zoomen, Umschalt + Rad = verschieben,
  * Cursor rastet auf Messpunkte ein, Werte am Cursor im schwebenden Feld (verschiebt das Layout nicht) in allen Diagrammen. Messpunkte als kleine Punkte auf der Kurve,
@@ -246,7 +246,7 @@ export function createViewer(el, opts = {}) {
         return hk ? clamp(Math.round(vh * 0.3), 200, 320) : clamp(Math.round(vh * 0.5), 300, 560)
     }
     // Kanallisten gleich breit, damit die Zeitachsen aller Diagramme untereinander stehen. Gemessen wird der
-    // breiteste Eintrag (gleich, ob die Liste gerade rechts oder - schmal - unter dem Diagramm steht)
+    // breiteste Eintrag (gleich, ob die Liste gerade links oder - schmal - unter dem Diagramm steht)
     function fitLegends(panels) {
         panels.style.removeProperty('--lv-legw')
         let legW = 0
@@ -256,7 +256,12 @@ export function createViewer(el, opts = {}) {
             // (Dialog-Animation) - sonst wird zu schmal gemessen und der laengste Name abgeschnitten; + 1 fuer die Rundung
             for (const li of ul.querySelectorAll('li:not(.lv-leg-all)')) legW = Math.max(legW, Math.min(cap, li.offsetWidth + 1))
         }
-        if (legW) panels.style.setProperty('--lv-legw', Math.ceil(legW) + 'px')
+        if (!legW) return
+        panels.style.setProperty('--lv-legw', Math.ceil(legW) + 'px')
+        // viele Kanaele: die Liste scrollt senkrecht, ihr Rollbalken nimmt den Namen Platz weg -> um seine Breite breiter
+        let bar = 0
+        for (const ul of panels.querySelectorAll('.lv-legend')) if (ul.scrollHeight > ul.clientHeight + 1) bar = Math.max(bar, ul.offsetWidth - ul.clientWidth)
+        if (bar) panels.style.setProperty('--lv-legw', Math.ceil(legW + bar) + 'px')
     }
     // Fenstergroesse geaendert (Handy gedreht, Fenster gezogen). Breite: Kanallisten neu messen - die Host-Seite kann
     // je nach Breite andere Schrift/Abstaende haben, die Liste waere sonst abgeschnitten (die Diagrammbreite selbst
@@ -490,7 +495,7 @@ export function createViewer(el, opts = {}) {
      *   Rad:     Strg + Rad (Touchpad: zwei Finger spreizen) = zoomen um die Mausposition, Umschalt + Rad bzw.
      *            waagerechtes Rad = verschieben. Das Rad allein scrollt weiter die Seite.
      * nav: Zeitfenster (makeNav), gemeinsam mit Knoepfen und Uebersicht */
-    function bindNav(u, nav) {
+    function bindNav(u, nav, yAuto) {
         const over = u.over
         const { full, win, zoomed, queue } = nav
         if (!(full > 0)) return
@@ -520,6 +525,7 @@ export function createViewer(el, opts = {}) {
             if (lastTap && ev.timeStamp - lastTap.t < 350 && Math.hypot(ev.clientX - lastTap.x, ev.clientY - lastTap.y) < 30) {
                 lastTap = null
                 nav.all()
+                yAuto() // Doppeltipp zoomt wie der Doppelklick ganz heraus: Zeit und Werte
             } else lastTap = { t: ev.timeStamp, x: ev.clientX, y: ev.clientY }
         }
         over.addEventListener('pointerdown', ev => {
@@ -847,6 +853,8 @@ export function createViewer(el, opts = {}) {
         mode()
         let down = false
         u.over.addEventListener('mousedown', ev => { if (ev.button === 0) down = true })
+        // Doppelklick zoomt immer ganz heraus: die Zeit setzt uPlot zurueck, hier der Wertebereich wieder automatisch
+        u.over.addEventListener('dblclick', () => y.setFixed({ min: null, max: null }))
         // in der Capture-Phase: vor uPlot, das beim Loslassen vergisst, in welche Richtungen gezogen wurde
         const onUp = () => {
             if (!down) return
@@ -869,7 +877,7 @@ export function createViewer(el, opts = {}) {
         return { destroy: () => document.removeEventListener('mouseup', onUp, true) }
     }
 
-    /* Leiste fuer die y-Achse eines Diagramms, Gegenstueck zur Uebersicht ueber die Zeit: senkrecht neben der Achse,
+    /* Leiste fuer die y-Achse eines Diagramms, Gegenstueck zur Uebersicht ueber die Zeit: senkrecht rechts am Diagramm,
      * zeigt, wo die Werte der eingeschalteten Kanaele liegen (Haeufigkeit), und als Fenster den gezeigten Bereich.
      * Solange nichts verstellt ist, bleibt der Bereich automatisch (Fenster gestrichelt, folgt Zoom und Kanalauswahl).
      *   Fenster ziehen = verschieben, Raender ziehen = y max / y min, daneben ziehen = neuer Bereich,
@@ -1117,7 +1125,7 @@ export function createViewer(el, opts = {}) {
                 },
             },
             scales: { x: { time: true }, y: { range: yRangeFn(g.key) } },
-            legend: { show: false }, // eigene Kanalliste rechts, Werte im schwebenden Feld
+            legend: { show: false }, // eigene Kanalliste links, Werte im schwebenden Feld
             series,
             axes: [
                 { stroke: fg, grid: { stroke: grid, width: 1 }, ticks: { stroke: grid }, values: axisStamps(), size: 46 },
@@ -1221,7 +1229,7 @@ export function createViewer(el, opts = {}) {
             + `<span class="lv-chip-name">${esc(label)}</span><small>${esc(info)}</small></button>`
     }
 
-    // Kanalliste rechts am Diagramm: Kanal ein/aus (ohne Neuaufbau)
+    // Kanalliste links am Diagramm: Kanal ein/aus (ohne Neuaufbau)
     function legendHtml(g) {
         const off = st.off.get(g.key)
         let html = g.channels.map((c, i) => `<li><button type="button" data-i="${i + 1}" aria-pressed="${!off.has(c.ch)}" title="${esc(t.soloTip)}">`
@@ -1505,11 +1513,12 @@ export function createViewer(el, opts = {}) {
                 sec.className = 'lv-panel' + (g.hk ? ' lv-panel-hk' : '')
                 sec.style.setProperty('--lv-h', height + 'px')
                 sec.innerHTML = `<div class="lv-ph"><h4>${groupTitle(g)}</h4>${yRangeHtml()}</div>`
-                    + `<div class="lv-body"><div class="lv-yb" tabindex="0" role="slider" aria-orientation="vertical" aria-valuemin="0"`
+                    // Kanalliste links, Diagramm, rechts die Leiste fuer die y-Achse (unter y min / y max im Kopf)
+                    + `<div class="lv-body">${legendHtml(g)}<div class="lv-plot"></div>`
+                    + `<div class="lv-yb" tabindex="0" role="slider" aria-orientation="vertical" aria-valuemin="0"`
                     + ` aria-valuemax="100" aria-label="${esc(t.yRange)}" title="${esc(t.yBarTip)}">`
                     + `<canvas style="position:absolute;inset:0;width:100%;height:100%"></canvas>`
-                    + `<div class="lv-yb-win"><i></i><i></i></div></div>`
-                    + `<div class="lv-plot"></div>${legendHtml(g)}</div>`
+                    + `<div class="lv-yb-win"><i></i><i></i></div></div></div>`
                 box.appendChild(sec)
                 built.push({ g, sec, height })
             }
@@ -1520,9 +1529,9 @@ export function createViewer(el, opts = {}) {
                 st.plots.push(u)
                 st.info.set(u, { hk: g.hk, tiled: tiled(g.hk), sec })
                 ro?.observe(mount)
-                bindNav(u, nav)
                 bindLegend(sec.querySelector('.lv-legend'), u, g)
                 const y = bindYRange(sec.querySelector('.lv-yr'), u, g.key)
+                bindNav(u, nav, () => y.setFixed({ min: null, max: null }))
                 st.ybars.push(makeYBar(sec.querySelector('.lv-yb'), u, g, y), bindRect(u, nav, y))
             }
             st.building = false

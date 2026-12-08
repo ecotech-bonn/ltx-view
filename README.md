@@ -17,7 +17,8 @@ Verwendet in **enviLog** (Bluetooth-App) und als eigenständige Seite, z. B. auf
   und Kanal ein/aus. Eine eingegebene Zahl bleibt fest (die andere Grenze kann automatisch bleiben), leeres Feld
   oder Schalter „Auto“ = wieder automatisch. Schalter „Fest“ hält den gerade gezeigten Bereich (bleibt beim Zoomen und
   bei der Kanalauswahl stehen); er zeigt auch an, ob etwas fest eingestellt ist
-- Leiste für die y-Achse links neben jedem Diagramm (Gegenstück zur Übersicht über die Zeit): zeigt, wo die Werte der
+- Leiste für die y-Achse rechts an jedem Diagramm, unter den Feldern y min / y max und dem Schalter (Gegenstück zur
+  Übersicht über die Zeit): zeigt, wo die Werte der
   eingeschalteten Kanäle liegen, und als Fenster den gezeigten Bereich. Ohne Zutun automatisch (Fenster gestrichelt,
   folgt Zoom und Kanalauswahl). Fenster ziehen = Bereich verschieben, Ränder ziehen = y max / y min (die andere Grenze
   bleibt, wie sie ist, auch automatisch), daneben ziehen = neuer Bereich, daneben klicken = dorthin, Doppelklick =
@@ -30,9 +31,12 @@ Verwendet in **enviLog** (Bluetooth-App) und als eigenständige Seite, z. B. auf
   nur ein Diagramm, bleibt es groß
 - Leiste oben: Diagramme per Klick ein-/ausschalten, wirkt sofort (Zoom/Zeitraum bleibt); vorgewählt sind die
   Messwert-Diagramme
-- Kanalliste rechts neben jedem Diagramm (schmal/Handy und Kacheln: darunter): Klick = Kanal ein/aus, Doppelklick =
+- Kanalliste links neben jedem Diagramm (schmal/Handy und Kacheln: darunter), scrollt in beide Richtungen: senkrecht
+  bei vielen Kanälen („Alle“/„Keine“ bleibt oben stehen), waagerecht bei Namen, die länger als die Spalte sind (nichts
+  wird abgeschnitten). Klick = Kanal ein/aus, Doppelklick =
   nur dieser Kanal (noch einmal = wieder alle), Maus darüber = Kurve hervorheben; ab 4 Kanälen „Alle“/„Keine“
-- gemeinsame Zeitachse: Ziehen = zoomen (alle Diagramme), Doppelklick = alles. Steht die y-Achse eines Diagramms
+- gemeinsame Zeitachse: Ziehen = zoomen (alle Diagramme), Doppelklick (Handy: Doppeltipp) = ganz heraus: ganze Zeit
+  und der Wertebereich dieses Diagramms wieder automatisch. Steht die y-Achse eines Diagramms
   nicht auf Auto, zieht die Maus dort ein Rechteck auf: Zeit und Wertebereich zugleich (fast waagerecht gezogen nur
   die Zeit, fast senkrecht nur die Werte; die anderen Diagramme übernehmen nur die Zeit). Zeitleiste: Schnellwahl (Alles und bis
   zu drei passende Zeiträume aus 30 Tage / 7 Tage / 1 Tag / 6 h / 1 h, je nach Datenlänge und Messabstand; der

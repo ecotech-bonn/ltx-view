@@ -481,43 +481,39 @@
     }
 }
 
-/* Diagramm links, Kanalliste rechts; schmal (Handy): Kanalliste darunter */
+/* Kanalliste links, Diagramm, rechts die Leiste fuer die y-Achse (unter y min / y max im Kopf); schmal (Handy) und
+   als Kachel: Kanalliste unter dem Diagramm */
 .lv-body {
     display: grid;
-    /* Leiste fuer die y-Achse, Diagramm, Kanalliste. --lv-legw: breiteste Kanalliste (view.js) */
-    grid-template-columns: auto minmax(0, 1fr) var(--lv-legw, auto);
+    grid-template-columns: var(--lv-legw, auto) minmax(0, 1fr) auto; /* --lv-legw: breiteste Kanalliste (view.js) */
+    grid-template-areas: "leg plot yb";
     gap: 0.6em;
     align-items: start;
 }
 
 .lv-plot {
+    grid-area: plot;
     min-width: 0;
     overflow: hidden;
 }
 
 @container (max-width: 520px) {
     .lv-body {
-        grid-template-columns: auto minmax(0, 1fr);
-    }
-
-    .lv-legend {
-        grid-column: 1 / -1;
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-areas: "plot yb" "leg leg";
     }
 }
 
 .lv-tiles .lv-body {
-    grid-template-columns: auto minmax(0, 1fr);
-}
-
-.lv-tiles .lv-legend {
-    grid-column: 1 / -1;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "plot yb" "leg leg";
 }
 
 /* ---------- Leiste fuer die y-Achse (view.js makeYBar): Hoehe und Abstand oben setzt das Skript ---------- */
 .lv-yb {
+    grid-area: yb;
     position: relative;
     width: 14px;
-    margin-right: -0.3em;
     box-sizing: border-box;
     border-radius: 4px;
     overflow: hidden;
@@ -780,18 +776,39 @@
     margin-left: 0.5em;
 }
 
-/* ---------- Kanalliste rechts am Diagramm ---------- */
+/* ---------- Kanalliste links am Diagramm ----------
+   Scrollt in beide Richtungen: senkrecht bei vielen Kanaelen (hoechstens so hoch wie das Diagramm), waagerecht bei
+   Namen, die laenger als die Spalte sind (nichts wird abgeschnitten). */
 .lv-legend {
+    grid-area: leg;
     list-style: none;
     margin: 0;
-    padding: 0.2em 0 0 0;
+    padding: 0; /* Abstand oben traegt die erste Zeile: ueber der stehenden Zeile Alle / Keine scheint sonst die Liste durch */
     font-size: 0.82em;
     max-width: 15em;
     max-height: var(--lv-h, 320px);
-    overflow-y: auto;
+    overflow: auto;
+    scrollbar-width: thin;
     display: flex;
     flex-direction: column;
     gap: 0.05em;
+}
+
+/* jede Zeile so breit wie ihr Name, mindestens wie die Liste (Hervorhebung ueber die ganze Breite) */
+.lv-legend li {
+    flex: none;
+    box-sizing: border-box;
+    width: max-content;
+    min-width: 100%;
+}
+
+.lv-legend li:first-child {
+    margin-top: 0.2em;
+}
+
+.lv-legend li.lv-leg-all {
+    margin-top: 0;
+    padding-top: 0.2em;
 }
 
 .lv-legend button {
@@ -828,8 +845,6 @@
 
 .lv-legend span {
     white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
 }
 
 .lv-legend button[aria-pressed="false"] {
@@ -847,6 +862,10 @@
 }
 
 .lv-leg-all {
+    position: sticky; /* bleibt beim senkrechten Scrollen der Liste oben stehen */
+    top: 0;
+    z-index: 1;
+    background: var(--lv-panel);
     display: flex;
     gap: 0.2em;
     border-bottom: 1px solid var(--lv-border);
@@ -865,14 +884,15 @@
         flex-direction: row;
         flex-wrap: wrap;
         max-width: none;
-        max-height: 7.5em;
+        max-height: 12em; /* Handy: genug Zeilen, um mit dem Finger bequem zu scrollen */
     }
 
     .lv-legend li {
-        flex: 0 1 auto;
+        flex: 0 0 auto;
+        min-width: 0;
     }
 
-    .lv-leg-all {
+    .lv-legend li.lv-leg-all {
         flex-basis: 100%;
     }
 }
@@ -885,10 +905,11 @@
 }
 
 .lv-tiles .lv-legend li {
-    flex: 0 1 auto;
+    flex: 0 0 auto;
+    min-width: 0;
 }
 
-.lv-tiles .lv-leg-all {
+.lv-tiles .lv-legend li.lv-leg-all {
     flex-basis: 100%;
 }
 
