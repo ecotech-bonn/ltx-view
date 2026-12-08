@@ -193,8 +193,11 @@ export function createViewer(el, opts = {}) {
     mql?.addEventListener?.('change', onScheme)
     // Diagrammbreite folgt der eigenen Flaeche (.lv-plot, wird je Diagramm beobachtet), nicht nur dem Container:
     // die Flaeche aendert sich auch durch die Kanalliste daneben oder CSS, das spaeter wirkt
+    const isNarrow = () => el.clientWidth < NARROW
     const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
-        el.classList.toggle('lv-narrow', el.clientWidth < NARROW)
+        // schmal <-> breit aendert die Hoehe der Zeitleiste und damit die des beobachteten Containers: erst im
+        // naechsten Bild umschalten, sonst meldet der Browser eine ResizeObserver-Schleife (Handy gedreht)
+        if (isNarrow() !== el.classList.contains('lv-narrow')) requestAnimationFrame(() => el.classList.toggle('lv-narrow', isNarrow()))
         stickyPad()
         for (const p of st.plots) {
             const w = p.root.parentElement?.clientWidth
@@ -240,7 +243,9 @@ export function createViewer(el, opts = {}) {
         let legW = 0
         for (const ul of panels.querySelectorAll('.lv-legend')) {
             const cap = 15 * (parseFloat(getComputedStyle(ul).fontSize) || 12)
-            for (const li of ul.querySelectorAll('li:not(.lv-leg-all)')) legW = Math.max(legW, Math.min(cap, li.getBoundingClientRect().width))
+            // offsetWidth statt getBoundingClientRect: bleibt richtig, waehrend die Host-Seite den Viewer skaliert einblendet
+            // (Dialog-Animation) - sonst wird zu schmal gemessen und der laengste Name abgeschnitten; + 1 fuer die Rundung
+            for (const li of ul.querySelectorAll('li:not(.lv-leg-all)')) legW = Math.max(legW, Math.min(cap, li.offsetWidth + 1))
         }
         if (legW) panels.style.setProperty('--lv-legw', Math.ceil(legW) + 'px')
     }
