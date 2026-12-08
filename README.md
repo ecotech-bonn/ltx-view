@@ -16,6 +16,14 @@ Verwendet in **enviLog** (Bluetooth-App) und als eigenständige Seite, z. B. auf
   sonst eng (Temperatur 15–25 → 14–26, Luftdruck 1003–1022 → 1000–1025); nur negative Werte gespiegelt. Folgt Zoom
   und Kanal ein/aus. Eine eingegebene Zahl bleibt fest (die andere Grenze kann automatisch bleiben), leeres Feld
   oder „auto“ = wieder automatisch
+- Leiste für die y-Achse links neben jedem Diagramm (Gegenstück zur Übersicht über die Zeit): zeigt, wo die Werte der
+  eingeschalteten Kanäle liegen, und als Fenster den gezeigten Bereich. Ohne Zutun automatisch (Fenster gestrichelt,
+  folgt Zoom und Kanalauswahl). Fenster ziehen = Bereich verschieben, Ränder ziehen = y max / y min (die andere Grenze
+  bleibt, wie sie ist, auch automatisch), daneben ziehen = neuer Bereich, daneben klicken = dorthin, Doppelklick =
+  wieder automatisch; Tastatur ↑ ↓ (10 %, mit Umschalt ein ganzes Fenster), + −, 0 = automatisch. Gezogene Werte
+  rasten auf runde Zahlen, die Felder y min / y max zeigen sie und bleiben gleichwertig. Die Leiste reicht um die
+  halbe Spanne über die Werte hinaus (bei nur positiven Werten nicht unter 0) und wächst mit eingegebenen Grenzen.
+  Am Handy nimmt nur das Fenster den Finger, daneben scrollt die Seite
 - Anordnung untereinander oder als Kacheln nebeneinander (je Bereich Messwerte/Gerätewerte so viele Spalten, wie mit
   Mindestbreite passen, schmal eine; Kanalliste dann unter dem Diagramm, Diagramme etwas niedriger). Zeigt ein Bereich
   nur ein Diagramm, bleibt es groß

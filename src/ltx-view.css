@@ -460,7 +460,8 @@
 /* Diagramm links, Kanalliste rechts; schmal (Handy): Kanalliste darunter */
 .lv-body {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) var(--lv-legw, auto); /* --lv-legw: breiteste Kanalliste (view.js) */
+    /* Leiste fuer die y-Achse, Diagramm, Kanalliste. --lv-legw: breiteste Kanalliste (view.js) */
+    grid-template-columns: auto minmax(0, 1fr) var(--lv-legw, auto);
     gap: 0.6em;
     align-items: start;
 }
@@ -472,12 +473,110 @@
 
 @container (max-width: 520px) {
     .lv-body {
-        grid-template-columns: minmax(0, 1fr);
+        grid-template-columns: auto minmax(0, 1fr);
+    }
+
+    .lv-legend {
+        grid-column: 1 / -1;
     }
 }
 
 .lv-tiles .lv-body {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: auto minmax(0, 1fr);
+}
+
+.lv-tiles .lv-legend {
+    grid-column: 1 / -1;
+}
+
+/* ---------- Leiste fuer die y-Achse (view.js makeYBar): Hoehe und Abstand oben setzt das Skript ---------- */
+.lv-yb {
+    position: relative;
+    width: 14px;
+    margin-right: -0.3em;
+    box-sizing: border-box;
+    border-radius: 4px;
+    overflow: hidden;
+    background: var(--lv-btn);
+    outline: 1px solid var(--lv-border);
+    outline-offset: -1px;
+    touch-action: pan-y; /* neben dem Fenster scrollt der Finger die Seite, das Fenster selbst nimmt ihn */
+    user-select: none;
+    -webkit-user-select: none;
+    cursor: crosshair;
+}
+
+@media (pointer: coarse) {
+    .lv-yb {
+        width: 20px;
+    }
+}
+
+.lv-yb:focus-visible {
+    outline: 2px solid var(--lv-accent);
+    outline-offset: 1px;
+}
+
+.lv-yb.lv-yb-none {
+    visibility: hidden;
+}
+
+.lv-yb[data-cur="t"],
+.lv-yb[data-cur="b"],
+.lv-yb[data-drag="t"],
+.lv-yb[data-drag="b"] {
+    cursor: ns-resize;
+}
+
+.lv-yb[data-cur="move"] {
+    cursor: grab;
+}
+
+.lv-yb[data-drag="move"] {
+    cursor: grabbing;
+}
+
+/* Fenster = gezeigter Bereich; der Schatten blendet alles daneben ab (die Leiste schneidet ihn ab) */
+.lv-yb-win {
+    position: absolute;
+    left: 0;
+    right: 0;
+    min-height: 8px;
+    box-sizing: border-box;
+    border: 1.5px solid var(--lv-accent);
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--lv-accent) 9%, transparent);
+    box-shadow: 0 0 0 100vmax color-mix(in srgb, var(--lv-panel) 68%, transparent);
+    touch-action: none;
+}
+
+/* automatischer Bereich: nichts verstellt */
+.lv-yb-win.lv-yb-auto {
+    border-style: dashed;
+    border-color: var(--lv-muted);
+    background: transparent;
+}
+
+.lv-yb-win i {
+    position: absolute;
+    left: 50%;
+    width: 8px;
+    height: 3px;
+    margin-left: -4px;
+    border-radius: 2px;
+    background: var(--lv-accent);
+}
+
+.lv-yb-win i:first-child {
+    top: 2px;
+}
+
+.lv-yb-win i:last-child {
+    bottom: 2px;
+}
+
+.lv-yb-win.lv-yb-auto i {
+    background: var(--lv-muted);
 }
 
 /* uPlot an das Thema anpassen */

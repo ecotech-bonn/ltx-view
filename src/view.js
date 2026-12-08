@@ -3,7 +3,7 @@
  * y-Achse ohne Trennung nach Einheiten (bis zu ~90 Kanaele: eine Achse je Einheit wird unlesbar) oder ein Diagramm je
  * SDI-12-Geraet ('sdi', Adresse aus iparam; ebenfalls eine y-Achse fuer alle Kanaele des Geraets). Der y-Bereich jedes
  * Diagramms steht als Zahlen in y min / y max im Diagrammkopf (aenderbar; "auto" berechnet runde Grenzen aus den
- * sichtbaren Werten, meist ab 0). Anordnung waehlbar: untereinander oder als Kacheln nebeneinander (je Bereich
+ * sichtbaren Werten, meist ab 0) und laesst sich mit der Leiste links neben der y-Achse schieben (makeYBar). Anordnung waehlbar: untereinander oder als Kacheln nebeneinander (je Bereich
  * Messwerte / Geraetewerte ein Raster, Spaltenzahl nach Breite).
  *
  *   const v = createViewer(element, { lang: 'de' })
@@ -173,6 +173,7 @@ export function createViewer(el, opts = {}) {
         off: new Map(), // Gruppen-Key -> Set ausgeblendeter Kanaele
         range: null, // gewaehlter Zeitraum in UTC-Sekunden { min, max } (bleibt bei Zeitzonen-Wechsel)
         yr: new Map(), // Gruppen-Key -> eingegebene y-Grenzen { min, max } (Felder y min / y max, null = automatisch)
+        ybars: [], // Leisten fuer die y-Achse der aufgebauten Diagramme (makeYBar)
         ycur: new Map(), // Gruppen-Key -> aktuell gezeigter y-Bereich { min, max } der aufgebauten Diagramme
     }
     // y-Bereich des kombinierten Diagramms aus den Optionen (ungueltig -> berechnen)
@@ -335,6 +336,8 @@ export function createViewer(el, opts = {}) {
             if (p.root.parentElement) ro?.unobserve(p.root.parentElement)
             p.destroy()
         }
+        for (const b of st.ybars) b.destroy()
+        st.ybars = []
         st.plots = []
         st.tips.clear()
         st.ycur.clear()
@@ -820,6 +823,208 @@ export function createViewer(el, opts = {}) {
         }
     }
 
+    /* Leiste fuer die y-Achse eines Diagramms, Gegenstueck zur Uebersicht ueber die Zeit: senkrecht neben der Achse,
+     * zeigt, wo die Werte der eingeschalteten Kanaele liegen (Haeufigkeit), und als Fenster den gezeigten Bereich.
+     * Solange nichts verstellt ist, bleibt der Bereich automatisch (Fenster gestrichelt, folgt Zoom und Kanalauswahl).
+     *   Fenster ziehen = verschieben, Raender ziehen = y max / y min, daneben ziehen = neuer Bereich,
+     *   daneben klicken = dorthin, Doppelklick = wieder automatisch. Tastatur: Pfeile, + -, 0 = automatisch.
+     * Die Grenzen landen in denselben festen Werten wie die Felder y min / y max (y: Rueckgabe von bindYRange).
+     * Finger: nur das Fenster nimmt die Bewegung (CSS touch-action), daneben scrollt wie gewohnt die Seite. */
+    function makeYBar(track, u, g, y) {
+        const can = track.querySelector('canvas'), winEl = track.querySelector('.lv-yb-win')
+        const chans = g.channels
+        let lo = Infinity, hi = -Infinity
+        for (const c of chans) for (const v of c.data) if (typeof v === 'number') { if (v < lo) lo = v; if (v > hi) hi = v }
+        const r = hi >= lo ? niceRange(lo, hi) : null
+        if (!r) { // keine Zahlen: Platz behalten (Zeitachsen bleiben untereinander), nichts zu bedienen
+            track.classList.add('lv-yb-none')
+            track.tabIndex = -1
+            return { destroy() {} }
+        }
+        // Grundbereich der Leiste: alle Werte des Diagramms mit halber Spanne Luft, bei nur positiven (negativen)
+        // Werten nicht ueber 0 hinaus. Eingegebene Grenzen ausserhalb erweitern ihn (d0/d1)
+        const pad = (r[1] - r[0]) / 2
+        const base0 = lo >= 0 ? Math.max(0, r[0] - pad) : r[0] - pad
+        const base1 = hi <= 0 ? Math.min(0, r[1] + pad) : r[1] + pad
+        let d0 = base0, d1 = base1
+        const BINS = 240, bw = (base1 - base0) / BINS
+        const hist = new Map() // Kanal -> Haeufigkeit je Wertestufe (erst bei Bedarf gezaehlt)
+        const histOf = c => {
+            let h = hist.get(c)
+            if (!h) {
+                h = new Uint32Array(BINS)
+                for (const v of c.data) if (typeof v === 'number') h[Math.min(BINS - 1, Math.max(0, Math.floor((v - base0) / bw)))]++
+                hist.set(c, h)
+            }
+            return h
+        }
+        const shown = () => chans.map((c, i) => u.series[i + 1].show ? 1 : 0).join('')
+        let sig = ''
+        const draw = () => {
+            const W = track.clientWidth, H = track.clientHeight
+            if (!W || !H) return
+            const dpr = devicePixelRatio || 1
+            can.width = Math.round(W * dpr)
+            can.height = Math.round(H * dpr)
+            const ctx = can.getContext('2d')
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+            ctx.clearRect(0, 0, W, H)
+            const py = v => (d1 - v) / (d1 - d0) * H
+            sig = shown()
+            const tot = new Float64Array(BINS)
+            let top = 0
+            chans.forEach((c, i) => {
+                if (sig[i] !== '1') return
+                const h = histOf(c)
+                for (let k = 0; k < BINS; k++) tot[k] += h[k]
+            })
+            for (let k = 0; k < BINS; k++) if (tot[k] > top) top = tot[k]
+            ctx.fillStyle = cssVar('--lv-muted', '#8a8d91')
+            ctx.globalAlpha = 0.6
+            for (let k = 0; k < BINS; k++) {
+                if (!tot[k]) continue
+                const y1 = py(base0 + k * bw), y0 = py(base0 + (k + 1) * bw)
+                ctx.fillRect(0, y0, Math.max(1.5, W * Math.sqrt(tot[k] / top)), Math.max(1, y1 - y0))
+            }
+            ctx.globalAlpha = 1
+            if (d0 < 0 && d1 > 0) { // Nulllinie
+                ctx.fillStyle = cssVar('--lv-fg', '#3e3d40')
+                ctx.fillRect(0, Math.round(py(0)), W, 1)
+            }
+        }
+        // Leiste so hoch wie die Zeichenflaeche des Diagramms (ohne Zeitachse) und auf gleicher Hoehe
+        const place = () => {
+            track.style.marginTop = `${u.over.offsetTop}px`
+            track.style.height = `${u.over.offsetHeight}px`
+        }
+        const nf = new Intl.NumberFormat(locale, { maximumFractionDigits: 6 })
+        let drag = null, raf = 0, want = null, dead = false
+        const update = () => {
+            const min = u.scales.y.min, max = u.scales.y.max
+            if (min == null || max == null) return
+            const fix = y.fixed()
+            if (!drag) { // beim Ziehen bleibt der Bereich der Leiste stehen, sonst wandert sie unter dem Zeiger weg
+                const n0 = Math.min(base0, min), n1 = Math.max(base1, max)
+                if (n0 !== d0 || n1 !== d1) { d0 = n0; d1 = n1; draw() }
+            }
+            const a = clamp(min, d0, d1), b = clamp(max, d0, d1)
+            winEl.style.top = `min(${(d1 - b) / (d1 - d0) * 100}%, calc(100% - 8px))`
+            winEl.style.height = `${(b - a) / (d1 - d0) * 100}%`
+            const auto = fix.min == null && fix.max == null
+            winEl.classList.toggle('lv-yb-auto', auto)
+            track.setAttribute('aria-valuenow', String(Math.round(((a + b) / 2 - d0) / (d1 - d0) * 100)))
+            track.setAttribute('aria-valuetext', `${nf.format(min)} – ${nf.format(max)}${auto ? ` (${t.auto})` : ''}`)
+        }
+        y.onShow(update)
+        ;(u.hooks.setSeries ??= []).push(() => { if (shown() !== sig) draw() }) // Kanal ein/aus (nicht: nur hervorgehoben)
+        ;(u.hooks.setSize ??= []).push(place)
+        const sizeObs = typeof ResizeObserver === 'function' ? new ResizeObserver(draw) : null
+        sizeObs?.observe(track)
+        place()
+        draw()
+        update()
+
+        // ---------- Zugriff ----------
+        const HIT = 8 // Griffhoehe der Raender (px)
+        const hOf = () => track.clientHeight || 1
+        const posOf = ev => ev.clientY - track.getBoundingClientRect().top
+        const vAt = p => d1 - clamp(p / hOf(), 0, 1) * (d1 - d0)
+        // gezogene Werte auf runde Zahlen (1, 2, 5 x 10^n, etwa ein Pixel): die Felder zeigen sonst 13,4721
+        const snap = v => {
+            const raw = (d1 - d0) / hOf(), p10 = Math.pow(10, Math.floor(Math.log10(raw)))
+            const q = p10 * ([1, 2, 5, 10].find(m => m * p10 >= raw) ?? 10)
+            return Number((Math.round(v / q) * q).toPrecision(12))
+        }
+        const least = () => (d1 - d0) * 0.01
+        const modeAt = p => {
+            const tr = track.getBoundingClientRect(), wr = winEl.getBoundingClientRect()
+            const p0 = wr.top - tr.top, p1 = wr.bottom - tr.top
+            if (p1 - p0 >= 3 * HIT) { // hohes Fenster: Griffe innen und aussen am Rand
+                if (Math.abs(p - p0) <= HIT) return 't'
+                if (Math.abs(p - p1) <= HIT) return 'b'
+            } else { // niedriges Fenster: innen verschieben, Griffe nur aussen
+                if (p < p0 && p >= p0 - HIT) return 't'
+                if (p > p1 && p <= p1 + HIT) return 'b'
+            }
+            return p >= p0 && p <= p1 ? 'move' : 'new'
+        }
+        // hoechstens einmal je Bild neu skalieren
+        const queue = fix => {
+            if (fix.min != null && fix.max != null && !(fix.max > fix.min)) return
+            want = fix
+            if (!raf) raf = requestAnimationFrame(() => {
+                raf = 0
+                if (!dead) y.setFixed(want)
+            })
+        }
+        // Fenster mit der Spanne span, unteres Ende bei lo2 (bleibt in der Leiste)
+        const winAt = (lo2, span) => {
+            const s = Math.min(span, d1 - d0), a = snap(clamp(lo2, d0, d1 - s))
+            return { min: a, max: Number((a + s).toPrecision(12)) }
+        }
+        track.addEventListener('pointerdown', ev => {
+            if (ev.pointerType === 'mouse' && ev.button !== 0) return
+            const p = posOf(ev)
+            // Finger neben dem Fenster: die Bewegung gehoert dem Browser (Seite scrollt), hier zaehlt nur das Tippen
+            const tapOnly = ev.pointerType !== 'mouse' && !winEl.contains(ev.target)
+            drag = { id: ev.pointerId, mode: modeAt(p), p, a: u.scales.y.min, b: u.scales.y.max, v: vAt(p), moved: false, tapOnly }
+            track.setPointerCapture?.(ev.pointerId)
+            track.dataset.drag = drag.mode
+        })
+        track.addEventListener('pointermove', ev => {
+            const p = posOf(ev)
+            if (!drag) {
+                if (ev.pointerType === 'mouse') track.dataset.cur = modeAt(p)
+                return
+            }
+            if (ev.pointerId !== drag.id) return
+            const dy = p - drag.p
+            if (!drag.moved && Math.abs(dy) < 3) return // Klick/Tippen, noch kein Ziehen
+            drag.moved = true
+            if (drag.tapOnly) return
+            const dv = -dy / hOf() * (d1 - d0), { a, b } = drag
+            if (drag.mode === 'move') queue(winAt(a + dv, b - a))
+            // ein Rand: nur diese Grenze wird fest, die andere bleibt, wie sie ist (auch automatisch)
+            else if (drag.mode === 't') queue({ ...y.fixed(), max: snap(clamp(b + dv, a + least(), d1)) })
+            else if (drag.mode === 'b') queue({ ...y.fixed(), min: snap(clamp(a + dv, d0, b - least())) })
+            else {
+                const v2 = vAt(p), lo2 = Math.min(drag.v, v2), hi2 = Math.max(drag.v, v2)
+                if (hi2 - lo2 >= least()) queue({ min: snap(lo2), max: snap(hi2) })
+            }
+        })
+        const end = ev => {
+            if (!drag || ev.pointerId !== drag.id) return
+            const d = drag
+            drag = null
+            delete track.dataset.drag
+            // Klick neben das Fenster: Fenster dorthin (Mitte auf den Klick)
+            if (ev.type === 'pointerup' && !d.moved && d.mode === 'new') queue(winAt(d.v - (d.b - d.a) / 2, d.b - d.a))
+            else update() // Bereich der Leiste nachfuehren (stand beim Ziehen still)
+        }
+        track.addEventListener('pointerup', end)
+        track.addEventListener('pointercancel', end)
+        const auto = () => queue({ min: null, max: null })
+        track.addEventListener('dblclick', auto)
+        track.addEventListener('keydown', ev => {
+            const k = ev.key, a = u.scales.y.min, b = u.scales.y.max
+            if (a == null || b == null) return
+            if (k === 'ArrowUp' || k === 'ArrowDown') queue(winAt(a + (k === 'ArrowUp' ? 1 : -1) * (ev.shiftKey ? 1 : 0.1) * (b - a), b - a))
+            else if (k === '+' || k === '-') {
+                const span = clamp((b - a) * (k === '+' ? 0.5 : 2), least(), d1 - d0)
+                const w = winAt((a + b) / 2 - span / 2, span)
+                queue({ min: w.min, max: snap(w.max) })
+            } else if (k === '0' || k === 'Escape') auto()
+            else return
+            ev.preventDefault()
+        })
+        return {
+            destroy() {
+                dead = true
+                sizeObs?.disconnect()
+            },
+        }
+    }
+
     function makePlot(g, xs, mount, tm, markers, theme, onRange, height) {
         const chans = g.channels
         const off = st.off.get(g.key)
@@ -1045,9 +1250,11 @@ export function createViewer(el, opts = {}) {
         const nf = new Intl.NumberFormat(locale, { useGrouping: false, maximumFractionDigits: 6 })
         const fixed = () => st.yr.get(key) ?? { min: null, max: null }
         // aktuellen Bereich eintragen (nach jedem Neuskalieren von y, auch durch Zoom oder Kanal ein/aus)
+        const subs = [] // weitere Anzeigen desselben Bereichs (Leiste neben der Achse)
         const show = () => {
             const fix = fixed(), cur = { min: u.scales.y.min ?? null, max: u.scales.y.max ?? null }
             st.ycur.set(key, cur)
+            for (const f of subs) f()
             for (const i of ins) {
                 const v = cur[i.dataset.y]
                 i.value = i.dataset.shown = v == null ? '' : nf.format(v)
@@ -1081,6 +1288,7 @@ export function createViewer(el, opts = {}) {
         })
         box.querySelector('button[data-y="auto"]').addEventListener('click', () => setFixed({ min: null, max: null }))
         show()
+        return { fixed, setFixed, onShow: f => subs.push(f) }
     }
 
     function renderCharts(s, tm, theme) {
@@ -1238,7 +1446,11 @@ export function createViewer(el, opts = {}) {
                 sec.className = 'lv-panel' + (g.hk ? ' lv-panel-hk' : '')
                 sec.style.setProperty('--lv-h', height + 'px')
                 sec.innerHTML = `<div class="lv-ph"><h4>${groupTitle(g)}</h4>${yRangeHtml()}</div>`
-                    + `<div class="lv-body"><div class="lv-plot"></div>${legendHtml(g)}</div>`
+                    + `<div class="lv-body"><div class="lv-yb" tabindex="0" role="slider" aria-orientation="vertical" aria-valuemin="0"`
+                    + ` aria-valuemax="100" aria-label="${esc(t.yRange)}" title="${esc(t.yBarTip)}">`
+                    + `<canvas style="position:absolute;inset:0;width:100%;height:100%"></canvas>`
+                    + `<div class="lv-yb-win"><i></i><i></i></div></div>`
+                    + `<div class="lv-plot"></div>${legendHtml(g)}</div>`
                 box.appendChild(sec)
                 built.push({ g, sec, height })
             }
@@ -1251,7 +1463,8 @@ export function createViewer(el, opts = {}) {
                 ro?.observe(mount)
                 bindNav(u, nav)
                 bindLegend(sec.querySelector('.lv-legend'), u, g)
-                bindYRange(sec.querySelector('.lv-yr'), u, g.key)
+                const y = bindYRange(sec.querySelector('.lv-yr'), u, g.key)
+                st.ybars.push(makeYBar(sec.querySelector('.lv-yb'), u, g, y))
             }
             st.building = false
             if (!st.plots.length) panels.innerHTML = `<div class="lv-empty">${esc(t.noChart)}</div>`
