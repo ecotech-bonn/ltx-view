@@ -274,6 +274,12 @@
     color: var(--lv-fg);
 }
 
+/* Finger auf dem Diagramm: senkrecht scrollt der Browser die Seite, waagerechtes Wischen und zwei Finger gehen an
+   den Viewer (Zeitachse verschieben / zoomen, view.js bindNav) */
+.lv .u-over {
+    touch-action: pan-y;
+}
+
 .lv .u-select {
     background: color-mix(in srgb, var(--lv-accent) 18%, transparent);
 }

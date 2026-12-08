@@ -11,12 +11,13 @@
  *
  * Bedienung: Leiste oben = Diagramme ein/aus (sofort, Zoom bleibt), Kanalliste rechts am Diagramm = Kanal ein/aus,
  * Ziehen = Zeitbereich zoomen (alle Diagramme), Doppelklick = alles, Von/Bis = Zeitraum frei,
+ * Finger: wischen = verschieben, zwei Finger = zoomen, Doppeltipp = alles; Strg + Rad = zoomen, Umschalt + Rad = verschieben,
  * Cursor rastet auf Messpunkte ein, Werte am Cursor im schwebenden Feld (verschiebt das Layout nicht). Messpunkte als kleine Punkte auf der Kurve,
  * sobald sie weit genug auseinander liegen (Zoom); einzelne Werte zwischen Luecken immer.
  */
 
 import uPlot from '../vendor/uplot/uPlot.esm.js'
-import { parseEdt, stripBom } from './edt.js'
+import { parseEdt, joinEdt, stripBom } from './edt.js'
 import { parseIparam } from './iparam.js'
 import { buildSeries, niceRange, sdiGroups } from './series.js'
 import { texts } from './i18n.js'
@@ -145,6 +146,7 @@ export function createViewer(el, opts = {}) {
     })
     const st = {
         edt: null, ip: null, ipError: '', series: null, plots: [], tips: new Map(),
+        info: new WeakMap(), // Diagramm -> { hk, tiled, sec } (fuer die Hoehe nach einer Groessenaenderung des Fensters)
         sdi: [], // Gruppen der Darstellung 'sdi' (leer: keine SDI-Adressen bekannt)
         syncing: false, building: false, hover: null,
         time: o.time ?? null,
@@ -191,13 +193,41 @@ export function createViewer(el, opts = {}) {
     const cssVar = (name, fb) => getComputedStyle(el).getPropertyValue(name).trim() || fb
 
     // tiled: Diagramm steht als Kachel neben anderen -> niedriger, damit mehr auf einen Blick passt
+    const winH = () => typeof innerHeight === 'number' ? innerHeight : 800
+    let vh = winH() // Fensterhoehe, nach der die automatischen Hoehen berechnet sind
     function plotHeight(hk, tiled) {
         const h = hk ? o.hkHeight : o.height
         if (typeof h === 'number') return h
-        const vh = typeof innerHeight === 'number' ? innerHeight : 800
         if (tiled) return hk ? clamp(Math.round(vh * 0.26), 180, 280) : clamp(Math.round(vh * 0.36), 220, 400)
         return hk ? clamp(Math.round(vh * 0.3), 200, 320) : clamp(Math.round(vh * 0.5), 300, 560)
     }
+    // Fensterhoehe deutlich anders (Handy gedreht, Fenster gezogen): automatische Hoehen nachfuehren. Kleine
+    // Aenderungen nicht - am Handy aendert schon die ein-/ausfahrende Adressleiste beim Scrollen die Hoehe
+    let hRaf = 0
+    const onWinResize = () => {
+        if (Math.abs(winH() - vh) < 100 || hRaf) return
+        hRaf = requestAnimationFrame(() => {
+            hRaf = 0
+            vh = winH()
+            for (const p of st.plots) {
+                const i = st.info.get(p)
+                const h = plotHeight(i.hk, i.tiled)
+                if (h === p.height) continue
+                i.sec.style.setProperty('--lv-h', h + 'px')
+                p.setSize({ width: p.width, height: h })
+            }
+        })
+    }
+    if (typeof addEventListener === 'function') addEventListener('resize', onWinResize)
+    // Finger tippt neben das Diagramm, dessen Werte gerade gezeigt werden: Cursor und Werte-Feld weg. (Mit der Maus
+    // erledigt das mouseleave; nach einem selbst ausgewerteten Tippen - siehe bindNav - kommt keins.)
+    const onDocDown = ev => {
+        const u = st.hover
+        if (!u || ev.pointerType !== 'touch' || u.over.contains(ev.target)) return
+        st.hover = null
+        u.setCursor({ left: -10, top: -10 }, true, true)
+    }
+    if (typeof document !== 'undefined') document.addEventListener('pointerdown', onDocDown, true)
 
     // Zeitmodus -> Verschiebung (s) und uPlot-Zeitzone
     function timeMode() {
@@ -375,6 +405,107 @@ export function createViewer(el, opts = {}) {
             if (min != null) return [min, r && r[1] > min ? r[1] : min + (Math.abs(min) || 1)]
             return [r && r[0] < max ? r[0] : max - (Math.abs(max) || 1), max]
         }
+    }
+
+    /* Zeitachse mit Fingern und Rad bedienen. uPlot selbst kennt nur die Maus (Ziehen = zoomen); am Handy liess sich
+     * sonst nur ueber die Knoepfe und Von/Bis zoomen.
+     *   Finger:  waagerecht wischen = verschieben, zwei Finger = zoomen, Doppeltipp = alles. Senkrechtes Wischen
+     *            bleibt beim Browser (CSS touch-action: pan-y) und scrollt die Seite; Tippen zeigt wie bisher die Werte.
+     *   Rad:     Strg + Rad (Touchpad: zwei Finger spreizen) = zoomen um die Mausposition, Umschalt + Rad bzw.
+     *            waagerechtes Rad = verschieben. Das Rad allein scrollt weiter die Seite.
+     * lim: { x0, x1, minSpan } Zeitbereich der Daten (das Fenster bleibt darin) und kleinstes Fenster beim Zoomen */
+    function bindNav(u, lim, setX) {
+        const over = u.over
+        const full = lim.x1 - lim.x0
+        if (!(full > 0)) return
+        // Fenster der Breite span, in dem der Zeitpunkt t beim Anteil f der Breite steht (0 = links)
+        const win = (t, f, span) => {
+            const min = clamp(t - f * span, lim.x0, lim.x1 - span)
+            return [min, min + span]
+        }
+        // enger als minSpan nur, wenn es schon so eng ist (z. B. mit der Maus gezogen)
+        const zoomed = (span, k) => clamp(span * k, Math.min(lim.minSpan, span), full)
+        // hoechstens einmal je Bild neu zeichnen (alle Diagramme folgen)
+        let raf = 0, want = null
+        const queue = w => {
+            want = w
+            raf ||= requestAnimationFrame(() => {
+                raf = 0
+                const { min, max } = u.scales.x
+                if (st.plots.includes(u) && (want[0] !== min || want[1] !== max)) setX(want[0], want[1])
+            })
+        }
+
+        const pts = new Map() // Finger auf dem Diagramm: pointerId -> { x, y }
+        let g = null // Stand beim Aufsetzen bzw. Abheben eines Fingers
+        let moved = false, multi = false, lastTap = null
+        const centerX = () => { let x = 0; for (const p of pts.values()) x += p.x; return x / pts.size }
+        const dist = () => { const [a, b] = [...pts.values()]; return b ? Math.hypot(a.x - b.x, a.y - b.y) : 0 }
+        const begin = () => {
+            const r = over.getBoundingClientRect()
+            const { min, max } = u.scales.x
+            g = { left: r.left, w: r.width || 1, min, span: max - min, x: centerX(), d: dist() }
+        }
+        const end = ev => {
+            if (!pts.delete(ev.pointerId)) return
+            if (pts.size) { begin(); return }
+            const tap = !moved && !multi && ev.type === 'pointerup'
+            g = null
+            moved = multi = false
+            if (!tap) { lastTap = null; return }
+            // Werte am getippten Punkt zeigen. Das tun auch die Maus-Ersatzereignisse des Browsers, sie bleiben aber
+            // kurz nach einem Wischen aus (Chrome verschluckt das Tippen)
+            const r = over.getBoundingClientRect()
+            st.hover = u
+            u.setCursor({ left: ev.clientX - r.left, top: ev.clientY - r.top }, true, true)
+            if (lastTap && ev.timeStamp - lastTap.t < 350 && Math.hypot(ev.clientX - lastTap.x, ev.clientY - lastTap.y) < 30) {
+                lastTap = null
+                queue([lim.x0, lim.x1])
+            } else lastTap = { t: ev.timeStamp, x: ev.clientX, y: ev.clientY }
+        }
+        over.addEventListener('pointerdown', ev => {
+            if (ev.pointerType !== 'touch' || pts.size > 1) return
+            pts.set(ev.pointerId, { x: ev.clientX, y: ev.clientY })
+            if (pts.size > 1) multi = true
+            begin()
+        })
+        over.addEventListener('pointermove', ev => {
+            const p = pts.get(ev.pointerId)
+            if (!p) return
+            p.x = ev.clientX
+            p.y = ev.clientY
+            const x = centerX(), d = dist()
+            const pinch = pts.size > 1 && g.d > 20
+            if (!moved) { // kleines Zittern beim Tippen ist noch keine Geste
+                if (Math.abs(x - g.x) < 6 && !(pinch && Math.abs(d - g.d) > 6)) return
+                moved = true
+                u.setCursor({ left: -10, top: -10 }, true, true) // Cursor und Werte-Feld weg, solange die Finger schieben
+            }
+            const span = pinch ? zoomed(g.span, g.d / Math.max(d, 20)) : Math.min(g.span, full)
+            // der Zeitpunkt, der beim Aufsetzen unter den Fingern lag, bleibt unter den Fingern
+            queue(win(g.min + (g.x - g.left) / g.w * g.span, (x - g.left) / g.w, span))
+        })
+        over.addEventListener('pointerup', end)
+        over.addEventListener('pointercancel', end)
+
+        over.addEventListener('wheel', ev => {
+            // mehrere Schritte in einem Bild: auf dem noch nicht gezeichneten Fenster aufbauen
+            const [min, max] = raf ? want : [u.scales.x.min, u.scales.x.max]
+            const span = max - min
+            const unit = ev.deltaMode === 1 ? 33 : 1 // Firefox meldet das Mausrad in Zeilen
+            if (ev.ctrlKey) {
+                ev.preventDefault() // sonst zoomt der Browser die Seite
+                const r = over.getBoundingClientRect()
+                const f = clamp((ev.clientX - r.left) / (r.width || 1), 0, 1)
+                // eine Raste (100) = Faktor 1,35; Touchpad liefert viele kleine Schritte
+                queue(win(min + f * span, f, zoomed(span, Math.exp(clamp(ev.deltaY * unit, -30, 30) * 0.01))))
+                return
+            }
+            const dx = (ev.deltaX || (ev.shiftKey ? ev.deltaY : 0)) * unit
+            if (!dx || Math.abs(ev.deltaY) > Math.abs(dx) || span >= full) return // nichts zu schieben: Seite scrollt
+            ev.preventDefault()
+            queue(win(min + dx / (over.clientWidth || 1) * span, 0, span))
+        }, { passive: false })
     }
 
     function makePlot(g, xs, mount, tm, markers, theme, onRange, height) {
@@ -676,8 +807,10 @@ export function createViewer(el, opts = {}) {
         const onRange = (min, max) => {
             if (st.building || min == null || max == null) return
             st.range = { min: min - tm.shift, max: max - tm.shift }
+            // Felder zeigen ganze Minuten: Von ab-, Bis aufgerundet. Sonst schneidet das Aendern von "Von" die Werte
+            // der letzten angebrochenen Minute ab (Bis wird dabei aus dem Feld gelesen)
             if (document.activeElement !== fromEl) fromEl.value = toInput(min, tm)
-            if (document.activeElement !== toEl) toEl.value = toInput(max, tm)
+            if (document.activeElement !== toEl) toEl.value = toInput(Math.ceil(max / 60) * 60, tm)
             fromEl.classList.remove('lv-bad')
             toEl.classList.remove('lv-bad')
         }
@@ -685,6 +818,8 @@ export function createViewer(el, opts = {}) {
             if (st.plots.length) st.plots[0].setScale('x', { min, max }) // Hook uebertraegt auf alle
             else onRange(min, max) // kein Diagramm gewaehlt: Zeitraum trotzdem merken
         }
+        // Finger/Rad: Fenster bleibt in den Daten, Zoomen bis auf wenige Messabstaende
+        const lim = { x0, x1, minSpan: Math.min(x1 - x0, Math.max(10, 4 * (s.stats.step || 60))) }
         const applyInputs = () => {
             const a = fromInput(fromEl.value, tm), b = fromInput(toEl.value, tm)
             const ok = a !== null && b !== null && a < b
@@ -751,7 +886,9 @@ export function createViewer(el, opts = {}) {
                 const mount = sec.querySelector('.lv-plot')
                 const u = makePlot(g, xs, mount, tm, markers, theme, onRange, height)
                 st.plots.push(u)
+                st.info.set(u, { hk: g.hk, tiled: tiled(g.hk), sec })
                 ro?.observe(mount)
+                bindNav(u, lim, setX)
                 bindLegend(sec.querySelector('.lv-legend'), u, g)
                 bindYRange(sec.querySelector('.lv-yr'), u, g.key)
             }
@@ -792,6 +929,7 @@ export function createViewer(el, opts = {}) {
     function render() {
         if (cssWait) drawnEarly = true
         destroyPlots()
+        vh = winH()
         t = texts(o.lang)
         locale = t === texts('de') ? 'de-DE' : 'en-GB'
         const theme = themeName()
@@ -852,15 +990,16 @@ export function createViewer(el, opts = {}) {
         },
         /* Dateien (FileList/Array) laden: Art wird am Inhalt erkannt ('@100' = iparam, sonst EDT). */
         async loadFiles(files, title) {
-            let edt = null, iparam = null
+            const edts = []
+            let iparam = null
             for (const f of files) {
                 const text = await f.text()
                 const kind = detectKind(text)
                 if (kind === 'iparam') iparam = text
-                else if (kind === 'edt') edt = (edt ? edt + '\n' : '') + text // z. B. data.edt.old + data.edt
+                else if (kind === 'edt') edts.push(text) // z. B. data.edt.old + data.edt
             }
-            if (edt === null) throw new Error('no EDT file')
-            return api.setData({ edt, iparam, title })
+            if (!edts.length) throw new Error('no EDT file')
+            return api.setData({ edt: joinEdt(edts), iparam, title })
         },
         /* Optionen aendern (lang, theme, time, layout, tiles, yMin, yMax, height, hkHeight) und neu zeichnen */
         setOptions(n = {}) {
@@ -877,6 +1016,9 @@ export function createViewer(el, opts = {}) {
             destroyPlots()
             ro?.disconnect()
             mql?.removeEventListener?.('change', onScheme)
+            if (typeof removeEventListener === 'function') removeEventListener('resize', onWinResize)
+            if (hRaf) cancelAnimationFrame(hRaf)
+            document.removeEventListener('pointerdown', onDocDown, true)
             el.innerHTML = ''
             el.classList.remove('lv')
         },

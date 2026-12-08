@@ -1,7 +1,7 @@
 // node --test test/*.test.mjs  -  Parser-Tests mit den Beispielen aus der LTX-Doku (EDT-Dateiformat, Kap. 11)
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { parseEdt, parseValue } from '../src/edt.js'
+import { parseEdt, parseValue, joinEdt } from '../src/edt.js'
 import { parseIparam } from '../src/iparam.js'
 import { buildSeries, niceRange, findGaps, sdiGroups } from '../src/series.js'
 
@@ -61,6 +61,20 @@ test('invalid logger time is skipped', () => {
     const r = parseEdt('!U 0:m\n!30 0:1\n!1700000000 0:2\n')
     assert.equal(r.invalidTime, 1)
     assert.equal(r.sets[0].rows.length, 1)
+})
+
+test('joinEdt: several files are joined oldest first, whatever the order of selection', () => {
+    const old = '<COOKIE 1>\n!U 0:m\n!30 0:9\n!1700000000 0:1\n!+600 0:2\n' // erste Zeile: Uhr noch nicht gestellt
+    const cur = '﻿<COOKIE 2>\n!U 0:cm\n!1700086400 0:100\n!+600 0:101\n'
+    for (const files of [[cur, old], [old, cur]]) {
+        const r = parseEdt(joinEdt(files))
+        assert.deepEqual(r.sets.map(s => s.units[0]), ['m', 'cm'])
+        assert.equal(r.warnCnt, 0)
+        assert.equal(buildSeries(r).channels[0].unit, 'cm') // Einheit = zuletzt verwendete
+    }
+    // ohne absolute Zeit: bleibt hinter den Dateien mit Zeit, sonst Reihenfolge wie uebergeben
+    assert.equal(joinEdt(['!+600 0:3\n', cur, '# x\n', old]), [old, cur, '!+600 0:3\n', '# x\n'].join('\n'))
+    assert.equal(joinEdt([old]), old)
 })
 
 test('parseValue', () => {

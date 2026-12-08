@@ -194,6 +194,19 @@ export function parseEdt(text) {
     return res
 }
 
+/* Mehrere EDT-Texte (z. B. data.edt.old + data.edt) zu einem zusammenfuegen, aelteste Daten zuerst: Reihenfolge nach
+ * der ersten gueltigen absoluten Zeit, ohne solche Zeit ans Ende. Die Dateiauswahl liefert die Dateien nach Namen,
+ * data.edt also vor data.edt.old; der Reihe nach gilt aber: Einheit eines Kanals = zuletzt verwendete, Nummern der
+ * Parametersaetze, Ereignisse. */
+export function joinEdt(texts) {
+    const start = txt => {
+        for (const m of txt.matchAll(/^\s*!(\d+)(?=\s|$)/gm)) if (Number(m[1]) >= MIN_VALID_TIME) return Number(m[1])
+        return Infinity
+    }
+    return texts.map((txt, i) => ({ txt, i, t: start(txt) }))
+        .sort((a, b) => (a.t - b.t) || (a.i - b.i)).map(e => e.txt).join('\n')
+}
+
 const NUM_RE = /^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/
 
 /* Wert aus dem EDT (Text) -> { num, alarm, err }

@@ -12,7 +12,7 @@
  */
 
 export const VERSION = '0.1.0'
-export { parseEdt, parseValue, MIN_VALID_TIME } from './edt.js'
+export { parseEdt, parseValue, joinEdt, MIN_VALID_TIME } from './edt.js'
 export { parseIparam } from './iparam.js'
 export { buildSeries, sdiGroups } from './series.js'
 export { createViewer, detectKind } from './view.js'

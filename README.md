@@ -24,6 +24,10 @@ Verwendet in **enviLog** (Bluetooth-App) und als eigenständige Seite, z. B. auf
 - Kanalliste rechts neben jedem Diagramm (schmal/Handy und Kacheln: darunter): Kanal ein/aus, ab 4 Kanälen „Alle“/„Keine“
 - gemeinsame Zeitachse: Ziehen = zoomen (alle Diagramme), Doppelklick = alles, Knöpfe Alles / 30 / 7 / 1 Tag(e),
   Zeitraum frei über Von/Bis
+- am Handy/Tablet mit den Fingern: waagerecht wischen = Zeitachse verschieben, zwei Finger = zoomen, Doppeltipp =
+  alles, Tippen = Werte an dieser Stelle; senkrecht wischen scrollt wie gewohnt die Seite. Mit Maus/Touchpad zusätzlich
+  Strg + Rad (Touchpad: zwei Finger spreizen) = zoomen um die Mausposition, Umschalt + Rad oder waagerechtes Rad =
+  verschieben. Das Fenster bleibt innerhalb der Daten, gezoomt wird bis auf vier Messabstände
 - Werte am Cursor in einem schwebenden Feld (Layout bleibt ruhig)
 - Messpunkte als kleine Punkte auf der Kurve, sobald sie beim Zoomen weit genug auseinander liegen (≥ 6 px)
 - Zeitanzeige: Loggerzeit (UTC-Versatz aus iparam), UTC oder Ortszeit des Geräts
@@ -41,7 +45,7 @@ Verwendet in **enviLog** (Bluetooth-App) und als eigenständige Seite, z. B. auf
 
 | Aufruf | Wirkung |
 |---|---|
-| `index.html` | Dateien öffnen oder hineinziehen (`.edt`, optional `iparam.lxp`; `data.edt.old` + `data.edt` gemeinsam möglich) |
+| `index.html` | Dateien öffnen oder hineinziehen (`.edt`, optional `iparam.lxp`; `data.edt.old` + `data.edt` gemeinsam möglich, die ältere Datei wird am Inhalt erkannt und zuerst gelesen) |
 | `index.html?edt=/daten/x.edt&iparam=/daten/x_iparam.lxp` | Daten vom Server laden (gleiche Domain oder CORS) |
 | `&lang=en`, `&title=Pegel Nord` | Sprache, Titel |
 
@@ -72,7 +76,7 @@ Optionen von `createViewer(el, opts)`:
 | `onLayout` | – | Rückruf `(layout)` nach Umschalten durch den Benutzer, z. B. zum Merken |
 | `tiles` | `false` | `true` = Diagramme als Kacheln nebeneinander; im Viewer umschaltbar (Untereinander/Kacheln), Getter `viewer.tiles` |
 | `onTiles` | – | Rückruf `(tiles)` nach Umschalten durch den Benutzer |
-| `height`, `hkHeight` | `'auto'` | Diagrammhöhe in px oder `'auto'` (nach Fensterhöhe: Messwerte 300–560, Gerätewerte 200–320; als Kachel 220–400 bzw. 180–280) |
+| `height`, `hkHeight` | `'auto'` | Diagrammhöhe in px oder `'auto'` (nach Fensterhöhe: Messwerte 300–560, Gerätewerte 200–320; als Kachel 220–400 bzw. 180–280; folgt, wenn sich die Fensterhöhe deutlich ändert, z. B. Handy gedreht) |
 | `title` | – | Titel, falls weder iparam noch EDT einen Namen liefern |
 | `injectCss` | `true` | CSS selbst laden; `false`, wenn die Host-Seite `src/ltx-view.css` und `vendor/uplot/uPlot.min.css` einbindet |
 
@@ -83,8 +87,9 @@ Farben lassen sich über CSS-Variablen `--lv-fg`, `--lv-muted`, `--lv-panel`, `-
 Nur die Parser (ohne DOM, auch in Node):
 
 ```js
-import { parseEdt, parseIparam, buildSeries } from './ltx-view/src/ltx-view.js'
+import { parseEdt, parseIparam, buildSeries, joinEdt } from './ltx-view/src/ltx-view.js'
 const series = buildSeries(parseEdt(edtText), parseIparam(iparamText), { gapFactor: 1.5 })
+const both = parseEdt(joinEdt([dataEdt, dataEdtOld]))   // mehrere Dateien: älteste zuerst, Reihenfolge egal
 ```
 
 ## Tests
