@@ -15,7 +15,8 @@ Verwendet in **enviLog** (Bluetooth-App) und als eigenständige Seite, z. B. auf
   wenn das höchstens ein Drittel der Höhe kostet (kleinster Wert ≤ ⅓ des größten, z. B. Niederschlag 0–12 → 0–14),
   sonst eng (Temperatur 15–25 → 14–26, Luftdruck 1003–1022 → 1000–1025); nur negative Werte gespiegelt. Folgt Zoom
   und Kanal ein/aus. Eine eingegebene Zahl bleibt fest (die andere Grenze kann automatisch bleiben), leeres Feld
-  oder „auto“ = wieder automatisch
+  oder Schalter „Auto“ = wieder automatisch. Schalter „Fest“ hält den gerade gezeigten Bereich (bleibt beim Zoomen und
+  bei der Kanalauswahl stehen); er zeigt auch an, ob etwas fest eingestellt ist
 - Leiste für die y-Achse links neben jedem Diagramm (Gegenstück zur Übersicht über die Zeit): zeigt, wo die Werte der
   eingeschalteten Kanäle liegen, und als Fenster den gezeigten Bereich. Ohne Zutun automatisch (Fenster gestrichelt,
   folgt Zoom und Kanalauswahl). Fenster ziehen = Bereich verschieben, Ränder ziehen = y max / y min (die andere Grenze
@@ -31,7 +32,9 @@ Verwendet in **enviLog** (Bluetooth-App) und als eigenständige Seite, z. B. auf
   Messwert-Diagramme
 - Kanalliste rechts neben jedem Diagramm (schmal/Handy und Kacheln: darunter): Klick = Kanal ein/aus, Doppelklick =
   nur dieser Kanal (noch einmal = wieder alle), Maus darüber = Kurve hervorheben; ab 4 Kanälen „Alle“/„Keine“
-- gemeinsame Zeitachse: Ziehen = zoomen (alle Diagramme), Doppelklick = alles. Zeitleiste: Schnellwahl (Alles und bis
+- gemeinsame Zeitachse: Ziehen = zoomen (alle Diagramme), Doppelklick = alles. Steht die y-Achse eines Diagramms
+  nicht auf Auto, zieht die Maus dort ein Rechteck auf: Zeit und Wertebereich zugleich (fast waagerecht gezogen nur
+  die Zeit, fast senkrecht nur die Werte; die anderen Diagramme übernehmen nur die Zeit). Zeitleiste: Schnellwahl (Alles und bis
   zu drei passende Zeiträume aus 30 Tage / 7 Tage / 1 Tag / 6 h / 1 h, je nach Datenlänge und Messabstand; der
   gezeigte ist markiert), − / + (Zeitraum verdoppeln / halbieren), Zeitraum frei über Von/Bis (schmal/Handy hinter
   dem Knopf „Zeitraum“, zusammen mit der Zeitzone)

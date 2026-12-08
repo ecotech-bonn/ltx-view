@@ -457,6 +457,30 @@
     background: var(--lv-btn-hover);
 }
 
+/* Schalter Auto | Fest: Aussehen wie .lv-seg, nicht wie die einzelnen Knoepfe oben */
+.lv-yr .lv-ymode button {
+    color: var(--lv-muted);
+    border: none;
+    border-radius: 0;
+    padding: 0.2em 0.7em;
+    font-size: 1em;
+}
+
+.lv-yr .lv-ymode button+button {
+    border-left: 1px solid var(--lv-border);
+}
+
+.lv-yr .lv-ymode button[aria-pressed="true"] {
+    color: var(--lv-fg);
+}
+
+/* schmal: Felder kuerzer, damit Felder und Schalter in eine Zeile passen */
+@container (max-width: 520px) {
+    .lv-yr input {
+        width: 4.2em;
+    }
+}
+
 /* Diagramm links, Kanalliste rechts; schmal (Handy): Kanalliste darunter */
 .lv-body {
     display: grid;

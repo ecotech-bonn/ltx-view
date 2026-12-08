@@ -11,7 +11,7 @@
  *
  * Bedienung: Leiste oben = Diagramme ein/aus (sofort, Zoom bleibt), Kanalliste rechts am Diagramm = Kanal ein/aus
  * (Doppelklick = nur dieser Kanal, Maus darueber = hervorheben),
- * Ziehen = Zeitbereich zoomen (alle Diagramme), Doppelklick = alles, Zeitleiste = Schnellwahl, - / +, Von/Bis,
+ * Ziehen = Zeitbereich zoomen (alle Diagramme; y-Achse fest: Rechteck = Zeit und Werte, bindRect), Doppelklick = alles, Zeitleiste = Schnellwahl, - / +, Von/Bis,
  * Uebersicht ueber die ganze Messung (bleibt beim Scrollen oben): Fenster verschieben, Raender ziehen, < > = ein Fenster weiter,
  * Finger: wischen = verschieben, zwei Finger = zoomen, Doppeltipp = alles; Strg + Rad = zoomen, Umschalt + Rad = verschieben,
  * Cursor rastet auf Messpunkte ein, Werte am Cursor im schwebenden Feld (verschiebt das Layout nicht) in allen Diagrammen. Messpunkte als kleine Punkte auf der Kurve,
@@ -33,6 +33,7 @@ const PT_SPACE = 6 // Messpunkte erst zeigen, wenn sie mind. so weit (px) ausein
 const ALL_KEY = 'all' // Gruppe 'alle Messkanaele' (Darstellung 'all'); andere Keys beginnen mit 'ch:'/'hk:'/'sdi:'
 const LAYOUTS = ['all', 'unit', 'sdi']
 const normLayout = v => LAYOUTS.includes(v) ? v : 'unit'
+const RECT_UNI = 30 // Rechteck aufziehen: unter so vielen px in einer Richtung gilt nur die andere
 const OV_CHANS = 4 // max. Kurven in der Uebersicht
 const NARROW = 640 // Viewer schmaler (px): Von/Bis und Zeitzone aufklappbar statt immer sichtbar
 const AX_SIZE = 64 // Breite der y-Achse (Zahlen), in allen Diagrammen gleich -> Zeitachsen stehen untereinander
@@ -109,6 +110,13 @@ function esc(s) {
 }
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v))
+// v auf ein rundes Raster (1, 2, 5 x 10^n, mindestens raw fein): mit der Maus gezogene Grenzen sollen runde Zahlen sein
+function roundTo(v, raw) {
+    if (!(raw > 0)) return v
+    const p10 = Math.pow(10, Math.floor(Math.log10(raw)))
+    const q = p10 * ([1, 2, 5, 10].find(m => m * p10 >= raw) ?? 10)
+    return Number((Math.round(v / q) * q).toPrecision(12))
+}
 const p2 = n => String(n).padStart(2, '0')
 
 function offText(sec) {
@@ -823,6 +831,44 @@ export function createViewer(el, opts = {}) {
         }
     }
 
+    /* Mit der Maus im Diagramm ziehen = zoomen.
+     *   y automatisch: nur die Zeit (Streifen ueber die ganze Hoehe), y passt sich danach selbst an - wie bisher.
+     *   y fest (Schalter "Fest", Feld oder Leiste): es wird ein Rechteck aufgezogen, Zeit UND Werte. Zieht man fast
+     *   waagerecht oder fast senkrecht (unter RECT_UNI px in der anderen Richtung), aendert sich nur diese Richtung.
+     * Die Auswahl zeichnet uPlot (cursor.drag, y je nach Zustand ein/aus), ausgewertet wird sie hier: uPlot selbst
+     * wuerde y als einmalige Zahlen setzen, an den festen Grenzen (st.yr) vorbei, und in den anderen Diagrammen
+     * (gekoppelte Auswahl) deren y-Bereich festhalten, statt ihn dem neuen Zeitraum folgen zu lassen. */
+    function bindRect(u, nav, y) {
+        const mode = () => {
+            const f = y.fixed()
+            u.cursor.drag.y = f.min != null || f.max != null
+        }
+        y.onShow(mode)
+        mode()
+        let down = false
+        u.over.addEventListener('mousedown', ev => { if (ev.button === 0) down = true })
+        // in der Capture-Phase: vor uPlot, das beim Loslassen vergisst, in welche Richtungen gezogen wurde
+        const onUp = () => {
+            if (!down) return
+            down = false
+            const d = u.cursor.drag, { left, top, width, height } = u.select
+            const xr = d._x && width >= 3 ? [u.posToVal(left, 'x'), u.posToVal(left + width, 'x')] : null
+            let yr = d._y && height >= 3 ? [u.posToVal(top + height, 'y'), u.posToVal(top, 'y')] : null
+            if (yr) { // auf runde Zahlen, etwa ein Pixel genau
+                const raw = (u.scales.y.max - u.scales.y.min) / (u.over.clientHeight || 1)
+                yr = [roundTo(yr[0], raw), roundTo(yr[1], raw)]
+            }
+            setTimeout(() => { // nach uPlot, das die Auswahl beim Loslassen noch einmal setzt
+                if (!st.plots.includes(u)) return
+                for (const p of st.plots) p.setSelect({ left: 0, top: 0, width: 0, height: 0 }, false)
+                if (yr && yr[1] > yr[0]) y.setFixed({ min: yr[0], max: yr[1] })
+                if (xr && xr[1] > xr[0]) nav.queue(xr)
+            }, 0)
+        }
+        document.addEventListener('mouseup', onUp, true)
+        return { destroy: () => document.removeEventListener('mouseup', onUp, true) }
+    }
+
     /* Leiste fuer die y-Achse eines Diagramms, Gegenstueck zur Uebersicht ueber die Zeit: senkrecht neben der Achse,
      * zeigt, wo die Werte der eingeschalteten Kanaele liegen (Haeufigkeit), und als Fenster den gezeigten Bereich.
      * Solange nichts verstellt ist, bleibt der Bereich automatisch (Fenster gestrichelt, folgt Zoom und Kanalauswahl).
@@ -935,11 +981,7 @@ export function createViewer(el, opts = {}) {
         const posOf = ev => ev.clientY - track.getBoundingClientRect().top
         const vAt = p => d1 - clamp(p / hOf(), 0, 1) * (d1 - d0)
         // gezogene Werte auf runde Zahlen (1, 2, 5 x 10^n, etwa ein Pixel): die Felder zeigen sonst 13,4721
-        const snap = v => {
-            const raw = (d1 - d0) / hOf(), p10 = Math.pow(10, Math.floor(Math.log10(raw)))
-            const q = p10 * ([1, 2, 5, 10].find(m => m * p10 >= raw) ?? 10)
-            return Number((Math.round(v / q) * q).toPrecision(12))
-        }
+        const snap = v => roundTo(v, (d1 - d0) / hOf())
         const least = () => (d1 - d0) * 0.01
         const modeAt = p => {
             const tr = track.getBoundingClientRect(), wr = winEl.getBoundingClientRect()
@@ -1056,8 +1098,10 @@ export function createViewer(el, opts = {}) {
             height,
             fmtDate: tpl => uPlot.fmtDate(tpl, names),
             cursor: {
-                sync: { key: syncKey },
-                drag: { x: true, y: false },
+                // scales: nur die Zeit koppeln - eine Auswahl in y gilt nur fuer das eigene Diagramm
+                sync: { key: syncKey, scales: ['x', null] },
+                // y schaltet bindRect ein, solange der y-Bereich fest ist; ausgewertet wird die Auswahl dort
+                drag: { x: true, y: false, uni: RECT_UNI, setScale: false },
                 // Senkrechte Linie auf den naechsten Messpunkt setzen (nur im Diagramm unter der Maus; die anderen
                 // bekommen ueber sync dieselbe Zeit)
                 move: (u, left, top) => {
@@ -1233,7 +1277,9 @@ export function createViewer(el, opts = {}) {
         const inp = (k, l) => `<label>${esc(l)} <input type="text" inputmode="decimal" data-y="${k}" placeholder="${esc(t.auto)}"`
             + ` autocomplete="off" spellcheck="false"></label>`
         return `<div class="lv-yr" role="group" aria-label="${esc(t.yRange)}" title="${esc(t.yRangeTip)}">`
-            + `${inp('min', t.yMin)}${inp('max', t.yMax)}<button type="button" data-y="auto" title="${esc(t.autoTip)}">${esc(t.auto)}</button></div>`
+            + `${inp('min', t.yMin)}${inp('max', t.yMax)}<span class="lv-seg lv-ymode" role="group" aria-label="${esc(t.yMode)}">`
+            + `<button type="button" data-y="auto" aria-pressed="true" title="${esc(t.autoTip)}">${esc(t.yAuto)}</button>`
+            + `<button type="button" data-y="fix" aria-pressed="false" title="${esc(t.fixTip)}">${esc(t.yFix)}</button></span></div>`
     }
 
     // Eingabe (Komma oder Punkt) -> Zahl, leer -> null, ungueltig -> NaN. Stehen beide Zeichen drin, ist das
@@ -1256,9 +1302,12 @@ export function createViewer(el, opts = {}) {
         const fixed = () => st.yr.get(key) ?? { min: null, max: null }
         // aktuellen Bereich eintragen (nach jedem Neuskalieren von y, auch durch Zoom oder Kanal ein/aus)
         const subs = [] // weitere Anzeigen desselben Bereichs (Leiste neben der Achse)
+        const modeBtns = [...box.querySelectorAll('.lv-ymode button')] // Schalter Auto | Fest
         const show = () => {
             const fix = fixed(), cur = { min: u.scales.y.min ?? null, max: u.scales.y.max ?? null }
             st.ycur.set(key, cur)
+            const isAuto = fix.min == null && fix.max == null
+            for (const b of modeBtns) b.setAttribute('aria-pressed', String((b.dataset.y === 'auto') === isAuto))
             for (const f of subs) f()
             for (const i of ins) {
                 const v = cur[i.dataset.y]
@@ -1292,6 +1341,11 @@ export function createViewer(el, opts = {}) {
             i.addEventListener('keydown', ev => { if (ev.key === 'Enter') onEdit(i) })
         })
         box.querySelector('button[data-y="auto"]').addEventListener('click', () => setFixed({ min: null, max: null }))
+        // Fest: den gerade gezeigten Bereich festhalten (auch eine noch automatische Grenze)
+        box.querySelector('button[data-y="fix"]').addEventListener('click', () => {
+            const min = u.scales.y.min, max = u.scales.y.max
+            if (min != null && max != null && max > min) setFixed({ min, max })
+        })
         show()
         return { fixed, setFixed, onShow: f => subs.push(f) }
     }
@@ -1469,7 +1523,7 @@ export function createViewer(el, opts = {}) {
                 bindNav(u, nav)
                 bindLegend(sec.querySelector('.lv-legend'), u, g)
                 const y = bindYRange(sec.querySelector('.lv-yr'), u, g.key)
-                st.ybars.push(makeYBar(sec.querySelector('.lv-yb'), u, g, y))
+                st.ybars.push(makeYBar(sec.querySelector('.lv-yb'), u, g, y), bindRect(u, nav, y))
             }
             st.building = false
             if (!st.plots.length) panels.innerHTML = `<div class="lv-empty">${esc(t.noChart)}</div>`
