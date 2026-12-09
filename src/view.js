@@ -39,6 +39,9 @@ const YMODE_KEY = 'ltx-view.yMode' // localStorage: zuletzt gewaehlter Schalter 
 // ohne Speicher (privates Fenster, gesperrt, kein Browser): null bzw. nichts merken
 const storedYMode = () => { try { return localStorage.getItem(YMODE_KEY) } catch { return null } }
 const storeYMode = m => { try { localStorage.setItem(YMODE_KEY, m) } catch { /* gilt nur fuer diese Sitzung */ } }
+const TIP_KEY = 'ltx-view.tip' // localStorage: Werte-Feld am Zeiger '1' | '0' (zuletzt gewaehlt)
+const storedTip = () => { try { const v = localStorage.getItem(TIP_KEY); return v == null ? null : v !== '0' } catch { return null } }
+const storeTip = on => { try { localStorage.setItem(TIP_KEY, on ? '1' : '0') } catch { /* gilt nur fuer diese Sitzung */ } }
 const OV_CHANS = 4 // max. Kurven in der Uebersicht
 const NARROW = 640 // Viewer schmaler (px): Von/Bis und Zeitzone aufklappbar statt immer sichtbar
 const AX_SIZE = 64 // Breite der y-Achse (Zahlen), in allen Diagrammen gleich -> Zeitachsen stehen untereinander
@@ -165,6 +168,9 @@ function durText(sec) {
  *   onYMode    Rueckruf (yMode) nach Umschalten durch den Benutzer
  *   tiles      true: Diagramme als Kacheln nebeneinander (Standard false: untereinander)
  *   onTiles    Rueckruf (tiles) nach Umschalten durch den Benutzer
+ *   tip        true | false: schwebendes Feld mit den Werten am Zeiger zeigen (Knopf "Werte am Zeiger" in der
+ *              Zeitleiste). Ohne Angabe: was der Benutzer zuletzt gewaehlt hat (localStorage 'ltx-view.tip'), sonst true
+ *   onTip      Rueckruf (tip) nach Umschalten durch den Benutzer
  *   height     Hoehe je Messwert-Diagramm in px oder 'auto' (nach Fensterhoehe, 300-560, als Kachel 220-400),
  *              hkHeight dito (200-320, als Kachel 180-280)
  *   injectCss  CSS automatisch laden (true)
@@ -190,6 +196,7 @@ export function createViewer(el, opts = {}) {
         time: o.time ?? null,
         layout: normLayout(o.layout), // gewaehlt; gilt nur, wenn mit den Daten moeglich (curLayout)
         tiles: !!o.tiles, // Kacheln nebeneinander statt untereinander
+        tip: !!(o.tip ?? storedTip() ?? true), // Werte-Feld am Zeiger zeigen (Knopf in der Zeitleiste)
         on: new Set(), // Gruppen-Keys der angezeigten Diagramme
         off: new Map(), // Gruppen-Key -> Set ausgeblendeter Kanaele
         range: null, // gewaehlter Zeitraum in UTC-Sekunden { min, max } (bleibt bei Zeitzonen-Wechsel)
@@ -450,6 +457,10 @@ export function createViewer(el, opts = {}) {
     function updateTip(u, tm, nf) {
         const tip = st.tips.get(u)
         if (!tip) return
+        if (!st.tip) { // ausgeschaltet: Cursor-Linie und Punkte auf den Kurven bleiben, nur das Feld nicht
+            tip.hidden = true
+            return
+        }
         const { left, top } = u.cursor
         const idx = u.cursor.idxs?.[0] ?? u.cursor.idx
         const main = st.hover === u
@@ -1505,6 +1516,7 @@ export function createViewer(el, opts = {}) {
                     btn('span', d, d % DAY ? t.hours(d / 3600) : t.days(d / DAY))).join('')}</div>
                 ${hasNav ? `<div class="lv-zoom" role="group" aria-label="${esc(t.zoom)}">${btn('zoom', 2, '\u2212', t.zoomOut)}${
                     btn('zoom', 0.5, '+', t.zoomIn)}</div>` : ''}
+<button type="button" class="lv-tipsw" aria-pressed="${st.tip}" title="${esc(t.tipTip)}">${esc(t.tipSwitch)}</button>
                 <button type="button" class="lv-when" aria-expanded="${!!st.whenOpen}">${esc(t.period)}</button>
                 <div class="lv-span">
                     <label>${esc(t.from)} <input type="datetime-local" class="lv-from" step="60"></label>
@@ -1579,6 +1591,15 @@ export function createViewer(el, opts = {}) {
             whenBtn.parentElement.classList.toggle('lv-open', st.whenOpen)
         })
         el.querySelector('.lv-tz select').addEventListener('change', ev => { st.time = ev.target.value; render() })
+        // Werte-Feld am Zeiger ein/aus: gilt sofort in allen Diagrammen, die Wahl wird gemerkt
+        const tipBtn = el.querySelector('.lv-tipsw')
+        tipBtn.addEventListener('click', () => {
+            st.tip = !st.tip
+            tipBtn.setAttribute('aria-pressed', String(st.tip))
+            if (!st.tip) for (const tip of st.tips.values()) tip.hidden = true
+            storeTip(st.tip)
+            o.onTip?.(st.tip)
+        })
 
         const markers = []
         const muted = cssVar('--lv-muted', '#8a8d91')
@@ -1751,12 +1772,13 @@ export function createViewer(el, opts = {}) {
             if (!edts.length) throw new Error('no EDT file')
             return api.setData({ edt: joinEdt(edts), iparam, title })
         },
-        /* Optionen aendern (lang, theme, time, layout, tiles, yMode, yMin, yMax, height, hkHeight) und neu zeichnen */
+        /* Optionen aendern (lang, theme, time, layout, tiles, tip, yMode, yMin, yMax, height, hkHeight) und neu zeichnen */
         setOptions(n = {}) {
             Object.assign(o, n)
             if (n.time !== undefined) st.time = n.time
             if (n.layout !== undefined) st.layout = normLayout(n.layout)
             if (n.tiles !== undefined) st.tiles = !!n.tiles
+            if (n.tip !== undefined) st.tip = !!n.tip
             if (n.yMode !== undefined) { // gilt fuer alle Diagramme, deren Bereiche werden neu berechnet
                 st.yMode = normYMode(n.yMode)
                 st.ym = new Map()
@@ -1781,6 +1803,7 @@ export function createViewer(el, opts = {}) {
         get series() { return st.series },
         get layout() { return st.layout },
         get tiles() { return st.tiles },
+        get tip() { return st.tip },
         get yMode() { return st.yMode },
         // y-Bereich des kombinierten Diagramms bzw. aller Diagramme { <Gruppen-Key>: { min, max } }: bei aufgebauten
         // Diagrammen der gezeigte Bereich, sonst die eingegebenen Grenzen (null = automatisch)

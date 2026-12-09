@@ -121,8 +121,9 @@
     cursor: default;
 }
 
-/* Schnellwahl: gedrueckt = dieser Zeitraum gilt gerade */
-.lv-ranges button[aria-pressed="true"] {
+/* Schnellwahl: gedrueckt = dieser Zeitraum gilt gerade; Knopf "Werte am Zeiger": gedrueckt = Feld wird gezeigt */
+.lv-ranges button[aria-pressed="true"],
+.lv-bar .lv-tipsw[aria-pressed="true"] {
     font-weight: 600;
     background: color-mix(in srgb, var(--lv-accent) 12%, var(--lv-panel));
     border-color: color-mix(in srgb, var(--lv-accent) 55%, var(--lv-border));

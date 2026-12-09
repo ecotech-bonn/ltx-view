@@ -59,7 +59,9 @@ Verwendet in **enviLog** (Bluetooth-App) und als eigenständige Seite, z. B. auf
   Strg + Rad (Touchpad: zwei Finger spreizen) = zoomen um die Mausposition, Umschalt + Rad oder waagerechtes Rad =
   verschieben. Das Fenster bleibt innerhalb der Daten, gezoomt wird bis auf vier Messabstände
 - Werte am Cursor in einem schwebenden Feld (Layout bleibt ruhig), gleichzeitig in allen Diagrammen: die Zeit steht
-  im Diagramm unter dem Zeiger, die anderen zeigen ihre Werte zu dieser Zeit neben ihren Kurven
+  im Diagramm unter dem Zeiger, die anderen zeigen ihre Werte zu dieser Zeit neben ihren Kurven. Abschaltbar mit dem
+  Knopf „Werte am Zeiger“ in der Zeitleiste (Linie und Punkte am Zeiger bleiben); die Wahl merkt sich der Viewer im
+  Browser (localStorage `ltx-view.tip`)
 - Messpunkte als kleine Punkte auf der Kurve, sobald sie beim Zoomen weit genug auseinander liegen (≥ 6 px)
 - Zeitanzeige: Loggerzeit (UTC-Versatz aus iparam), UTC oder Ortszeit des Geräts
 - zwischen normalen Messabständen wird verbunden (linear), bei Aussetzern nicht: der normale Abstand wird je Kanal
@@ -109,6 +111,8 @@ Optionen von `createViewer(el, opts)`:
 | `onYMode` | – | Rückruf `(yMode)` nach Umschalten durch den Benutzer |
 | `tiles` | `false` | `true` = Diagramme als Kacheln nebeneinander; im Viewer umschaltbar (Untereinander/Kacheln), Getter `viewer.tiles` |
 | `onTiles` | – | Rückruf `(tiles)` nach Umschalten durch den Benutzer |
+| `tip` | zuletzt gewählt, sonst `true` | Feld mit den Werten am Zeiger zeigen; im Viewer umschaltbar (Knopf „Werte am Zeiger“). Ohne Angabe nimmt der Viewer die letzte Wahl aus dem Browser (localStorage `ltx-view.tip`); Getter `viewer.tip` |
+| `onTip` | – | Rückruf `(tip)` nach Umschalten durch den Benutzer |
 | `height`, `hkHeight` | `'auto'` | Diagrammhöhe in px oder `'auto'` (nach Fensterhöhe: Messwerte 300–560, Gerätewerte 200–320; als Kachel 220–400 bzw. 180–280; folgt, wenn sich die Fensterhöhe deutlich ändert, z. B. Handy gedreht) |
 | `title` | – | Titel, falls weder iparam noch EDT einen Namen liefern |
 | `injectCss` | `true` | CSS selbst laden; `false`, wenn die Host-Seite `src/ltx-view.css` und `vendor/uplot/uPlot.min.css` einbindet |
