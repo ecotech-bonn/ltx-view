@@ -611,8 +611,10 @@
     touch-action: pan-y;
 }
 
+/* Auswahl beim Ziehen; als Rechteck (y fest) bleibt auch eine genau waagerecht gezogene sichtbar */
 .lv .u-select {
     background: color-mix(in srgb, var(--lv-accent) 18%, transparent);
+    min-height: 2px;
 }
 
 /* ---------- Zeitraum Von/Bis ---------- */

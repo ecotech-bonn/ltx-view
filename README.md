@@ -10,19 +10,23 @@ Verwendet in **enviLog** (Bluetooth-App) und als eigenständige Seite, z. B. auf
 
 - Messkanäle wahlweise ein Diagramm je Einheit, alle in einem Diagramm (Kombiniert: eine gemeinsame y-Achse ohne Trennung nach Einheiten, auch bei bis zu 90 Kanälen) oder ein Diagramm je SDI-12-Gerät (Nach SDI-12-Gerät: Adresse aus iparam,
   Cache-Kanäle beim Sensor davor, Kanäle ohne SDI-12 in einem eigenen Diagramm; nur mit iparam); Gerätewerte (Kanäle 90–99: Batterie, Innentemperatur …) getrennt
-- y-Bereich je Diagramm automatisch (Felder y min / y max zeigen ihn grau): runde Grenzen (Vielfache von 1, 2, 5 × 10ⁿ,
+- y-Bereich je Diagramm mit Schalter „Auto | Fest“. Standard ist **Fest**: der beim Öffnen berechnete Bereich bleibt
+  stehen (auch beim Zoomen und bei der Kanalauswahl), bis man ihn ändert: Rechteck im Diagramm aufziehen, Felder
+  y min / y max, Leiste rechts; Doppelklick ins Diagramm = wieder alles. Die letzte Wahl des Schalters merkt sich der
+  Viewer im Browser (localStorage `ltx-view.yMode`) und beginnt beim nächsten Öffnen damit (Option `yMode` geht vor).
+  Berechnet wird der Bereich so (bei „Auto“ laufend, Felder y min / y max zeigen ihn dann grau): runde Grenzen (Vielfache von 1, 2, 5 × 10ⁿ,
   3–10 Schritte, die Schrittweite mit der besten Ausnutzung der Höhe, 3 % Rand) um die sichtbaren Werte. Ab 0 nur,
   wenn das höchstens ein Drittel der Höhe kostet (kleinster Wert ≤ ⅓ des größten, z. B. Niederschlag 0–12 → 0–14),
-  sonst eng (Temperatur 15–25 → 14–26, Luftdruck 1003–1022 → 1000–1025); nur negative Werte gespiegelt. Folgt Zoom
-  und Kanal ein/aus. Eine eingegebene Zahl bleibt fest (die andere Grenze kann automatisch bleiben), leeres Feld
-  oder Schalter „Auto“ = wieder automatisch. Schalter „Fest“ hält den gerade gezeigten Bereich (bleibt beim Zoomen und
-  bei der Kanalauswahl stehen); er zeigt auch an, ob etwas fest eingestellt ist
+  sonst eng (Temperatur 15–25 → 14–26, Luftdruck 1003–1022 → 1000–1025); nur negative Werte gespiegelt. Bei „Auto“
+  folgt er Zoom und Kanal ein/aus; eine eingegebene Zahl bleibt fest (die andere Grenze kann automatisch bleiben),
+  leeres Feld oder Schalter „Auto“ = wieder automatisch. Schalter „Fest“ hält den gerade gezeigten Bereich (bleibt
+  beim Zoomen und bei der Kanalauswahl stehen); er zeigt auch an, ob etwas fest eingestellt ist
 - Leiste für die y-Achse rechts an jedem Diagramm, unter den Feldern y min / y max und dem Schalter (Gegenstück zur
   Übersicht über die Zeit): zeigt, wo die Werte der
-  eingeschalteten Kanäle liegen, und als Fenster den gezeigten Bereich. Ohne Zutun automatisch (Fenster gestrichelt,
+  eingeschalteten Kanäle liegen, und als Fenster den gezeigten Bereich. Bei „Auto“ ohne Zutun automatisch (Fenster gestrichelt,
   folgt Zoom und Kanalauswahl). Fenster ziehen = Bereich verschieben, Ränder ziehen = y max / y min (die andere Grenze
   bleibt, wie sie ist, auch automatisch), daneben ziehen = neuer Bereich, daneben klicken = dorthin, Doppelklick =
-  wieder automatisch; Tastatur ↑ ↓ (10 %, mit Umschalt ein ganzes Fenster), + −, 0 = automatisch. Gezogene Werte
+  Bereich neu aus den sichtbaren Werten (bei „Auto“ wieder automatisch, bei „Fest“ bleibt er dann stehen); Tastatur ↑ ↓ (10 %, mit Umschalt ein ganzes Fenster), + −, 0 = wie Doppelklick. Gezogene Werte
   rasten auf runde Zahlen, die Felder y min / y max zeigen sie und bleiben gleichwertig. Die Leiste reicht um die
   halbe Spanne über die Werte hinaus (bei nur positiven Werten nicht unter 0) und wächst mit eingegebenen Grenzen.
   Am Handy nimmt nur das Fenster den Finger, daneben scrollt die Seite
@@ -36,9 +40,10 @@ Verwendet in **enviLog** (Bluetooth-App) und als eigenständige Seite, z. B. auf
   wird abgeschnitten). Klick = Kanal ein/aus, Doppelklick =
   nur dieser Kanal (noch einmal = wieder alle), Maus darüber = Kurve hervorheben; ab 4 Kanälen „Alle“/„Keine“
 - gemeinsame Zeitachse: Ziehen = zoomen (alle Diagramme), Doppelklick (Handy: Doppeltipp) = ganz heraus: ganze Zeit
-  und der Wertebereich dieses Diagramms wieder automatisch. Steht die y-Achse eines Diagramms
-  nicht auf Auto, zieht die Maus dort ein Rechteck auf: Zeit und Wertebereich zugleich (fast waagerecht gezogen nur
-  die Zeit, fast senkrecht nur die Werte; die anderen Diagramme übernehmen nur die Zeit). Zeitleiste: Schnellwahl (Alles und bis
+  und der ganze Wertebereich dieses Diagramms (alle Werte der eingeschalteten Kanäle; bei „Auto“ wieder automatisch).
+  Steht die y-Achse eines Diagramms nicht auf Auto (Standard), zieht die Maus dort sofort ein Rechteck auf: Zeit und
+  Wertebereich zugleich (unter 8 px Höhe nur die Zeit, unter 8 px Breite nur die Werte; die anderen Diagramme
+  übernehmen nur die Zeit). Bei „Auto“ wählt Ziehen nur die Zeit. Zeitleiste: Schnellwahl (Alles und bis
   zu drei passende Zeiträume aus 30 Tage / 7 Tage / 1 Tag / 6 h / 1 h, je nach Datenlänge und Messabstand; der
   gezeigte ist markiert), − / + (Zeitraum verdoppeln / halbieren), Zeitraum frei über Von/Bis (schmal/Handy hinter
   dem Knopf „Zeitraum“, zusammen mit der Zeitzone)
@@ -99,6 +104,8 @@ Optionen von `createViewer(el, opts)`:
 | `layout` | `'unit'` | Messkanäle: `'unit'` = ein Diagramm je Einheit, `'all'` = alle kombiniert in einem Diagramm (eine gemeinsame y-Achse), `'sdi'` = ein Diagramm je SDI-12-Gerät (braucht iparam, sonst wie `'unit'`); im Viewer umschaltbar (Kombiniert ab 2 Einheiten, SDI mit SDI-Adressen) |
 | `yMin`, `yMax` | – | feste y-Grenze(n) im kombinierten Diagramm (fehlt = automatisch, siehe oben); im Viewer änderbar, `viewer.yRange` liefert den gezeigten Bereich, `viewer.yRanges` den aller Diagramme (Schlüssel = Diagramm; nicht aufgebaute: eingegebene Grenzen, `null` = automatisch) |
 | `onLayout` | – | Rückruf `(layout)` nach Umschalten durch den Benutzer, z. B. zum Merken |
+| `yMode` | zuletzt gewählt, sonst `'fix'` | Schalter „Auto | Fest“ der y-Achse, mit dem die Diagramme beginnen: `'fix'` = Bereich bleibt stehen, Ziehen = Rechteck; `'auto'` = Bereich folgt Zoom und Kanalauswahl, Ziehen = nur Zeit. Ohne Angabe nimmt der Viewer die letzte Wahl des Benutzers aus dem Browser (localStorage `ltx-view.yMode`); Getter `viewer.yMode` |
+| `onYMode` | – | Rückruf `(yMode)` nach Umschalten durch den Benutzer |
 | `tiles` | `false` | `true` = Diagramme als Kacheln nebeneinander; im Viewer umschaltbar (Untereinander/Kacheln), Getter `viewer.tiles` |
 | `onTiles` | – | Rückruf `(tiles)` nach Umschalten durch den Benutzer |
 | `height`, `hkHeight` | `'auto'` | Diagrammhöhe in px oder `'auto'` (nach Fensterhöhe: Messwerte 300–560, Gerätewerte 200–320; als Kachel 220–400 bzw. 180–280; folgt, wenn sich die Fensterhöhe deutlich ändert, z. B. Handy gedreht) |

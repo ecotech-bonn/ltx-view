@@ -11,7 +11,7 @@
  *
  * Bedienung: Leiste oben = Diagramme ein/aus (sofort, Zoom bleibt), Kanalliste links am Diagramm = Kanal ein/aus
  * (Doppelklick = nur dieser Kanal, Maus darueber = hervorheben),
- * Ziehen = Zeitbereich zoomen (alle Diagramme; y-Achse fest: Rechteck = Zeit und Werte, bindRect), Doppelklick = alles (ganze Zeit, Werte wieder automatisch), Zeitleiste = Schnellwahl, - / +, Von/Bis,
+ * Ziehen = zoomen (y-Achse fest, das ist der Standard: Rechteck = Zeit und Werte, bindRect; y-Achse automatisch: nur die Zeit, alle Diagramme), Doppelklick = alles (ganze Zeit, alle Werte), Zeitleiste = Schnellwahl, - / +, Von/Bis,
  * Uebersicht ueber die ganze Messung (bleibt beim Scrollen oben): Fenster verschieben, Raender ziehen, < > = ein Fenster weiter,
  * Finger: wischen = verschieben, zwei Finger = zoomen, Doppeltipp = alles; Strg + Rad = zoomen, Umschalt + Rad = verschieben,
  * Cursor rastet auf Messpunkte ein, Werte am Cursor im schwebenden Feld (verschiebt das Layout nicht) in allen Diagrammen. Messpunkte als kleine Punkte auf der Kurve,
@@ -33,7 +33,12 @@ const PT_SPACE = 6 // Messpunkte erst zeigen, wenn sie mind. so weit (px) ausein
 const ALL_KEY = 'all' // Gruppe 'alle Messkanaele' (Darstellung 'all'); andere Keys beginnen mit 'ch:'/'hk:'/'sdi:'
 const LAYOUTS = ['all', 'unit', 'sdi']
 const normLayout = v => LAYOUTS.includes(v) ? v : 'unit'
-const RECT_UNI = 30 // Rechteck aufziehen: unter so vielen px in einer Richtung gilt nur die andere
+const RECT_MIN = 8 // Rechteck aufziehen: unter so vielen px in einer Richtung gilt nur die andere (Zittern der Hand)
+const normYMode = v => v === 'auto' ? 'auto' : 'fix'
+const YMODE_KEY = 'ltx-view.yMode' // localStorage: zuletzt gewaehlter Schalter Auto | Fest der y-Achse
+// ohne Speicher (privates Fenster, gesperrt, kein Browser): null bzw. nichts merken
+const storedYMode = () => { try { return localStorage.getItem(YMODE_KEY) } catch { return null } }
+const storeYMode = m => { try { localStorage.setItem(YMODE_KEY, m) } catch { /* gilt nur fuer diese Sitzung */ } }
 const OV_CHANS = 4 // max. Kurven in der Uebersicht
 const NARROW = 640 // Viewer schmaler (px): Von/Bis und Zeitzone aufklappbar statt immer sichtbar
 const AX_SIZE = 64 // Breite der y-Achse (Zahlen), in allen Diagrammen gleich -> Zeitachsen stehen untereinander
@@ -150,6 +155,11 @@ function durText(sec) {
  *   yMin, yMax y-Bereich im kombinierten Diagramm (Standard: aus den Daten, meist ab 0); im Viewer aenderbar wie
  *              der Bereich jedes anderen Diagramms
  *   onLayout   Rueckruf (layout) nach Umschalten durch den Benutzer, z. B. zum Merken
+ *   yMode      'fix' | 'auto': Schalter Auto | Fest der y-Achse, mit dem die Diagramme beginnen. 'fix': der zuerst
+ *              berechnete Bereich bleibt stehen, Ziehen im Diagramm = Rechteck (Zeit und Werte); 'auto': der Bereich
+ *              folgt Zoom und Kanalauswahl, Ziehen = nur die Zeit. Ohne Angabe: was der Benutzer zuletzt gewaehlt hat
+ *              (der Viewer merkt es sich selbst im Browser, localStorage 'ltx-view.yMode'), beim ersten Mal 'fix'
+ *   onYMode    Rueckruf (yMode) nach Umschalten durch den Benutzer
  *   tiles      true: Diagramme als Kacheln nebeneinander (Standard false: untereinander)
  *   onTiles    Rueckruf (tiles) nach Umschalten durch den Benutzer
  *   height     Hoehe je Messwert-Diagramm in px oder 'auto' (nach Fensterhoehe, 300-560, als Kachel 220-400),
@@ -180,7 +190,9 @@ export function createViewer(el, opts = {}) {
         on: new Set(), // Gruppen-Keys der angezeigten Diagramme
         off: new Map(), // Gruppen-Key -> Set ausgeblendeter Kanaele
         range: null, // gewaehlter Zeitraum in UTC-Sekunden { min, max } (bleibt bei Zeitzonen-Wechsel)
-        yr: new Map(), // Gruppen-Key -> eingegebene y-Grenzen { min, max } (Felder y min / y max, null = automatisch)
+        yr: new Map(), // Gruppen-Key -> feste y-Grenzen { min, max } (Felder y min / y max, null = automatisch)
+        yMode: normYMode(o.yMode ?? storedYMode()), // Schalter Auto | Fest, mit dem ein Diagramm beginnt (zuletzt gewaehlt)
+        ym: new Map(), // Gruppen-Key -> 'auto' | 'fix': Schalter der Diagramme, die es mit diesen Daten schon gab
         ybars: [], // Leisten fuer die y-Achse der aufgebauten Diagramme (makeYBar)
         ycur: new Map(), // Gruppen-Key -> aktuell gezeigter y-Bereich { min, max } der aufgebauten Diagramme
     }
@@ -192,6 +204,7 @@ export function createViewer(el, opts = {}) {
         return { min, max }
     }
     st.yr.set(ALL_KEY, yInit())
+    const yFix = key => (st.ym.get(key) ?? st.yMode) === 'fix'
     const syncKey = 'lv' + Math.random().toString(36).slice(2)
     el.classList.add('lv')
     let t = texts(o.lang)
@@ -473,15 +486,19 @@ export function createViewer(el, opts = {}) {
             values: (u, splits) => splits.map(v => v == null ? '' : nf.format(v)) }]
     }
 
-    // y-Bereich eines Diagramms (uPlot scales.y.range, laeuft bei jedem Zoom und Kanal ein/aus): eingegebene Grenzen
-    // aus st.yr bleiben fest, fehlende automatisch per niceRange aus den sichtbaren Werten (dmin/dmax liefert uPlot:
-    // eingeschaltete Kanaele im gezeigten Zeitraum)
+    // y-Bereich eines Diagramms (uPlot scales.y.range, laeuft bei jedem Zoom und Kanal ein/aus): feste Grenzen
+    // aus st.yr bleiben, fehlende automatisch per niceRange aus den sichtbaren Werten (dmin/dmax liefert uPlot:
+    // eingeschaltete Kanaele im gezeigten Zeitraum). Schalter auf Fest und noch keine Grenze (neues Diagramm, Bereich
+    // in der Leiste zurueckgesetzt): der so berechnete Bereich bleibt ab jetzt stehen
     function yRangeFn(key) {
         return (u, dmin, dmax) => {
             const { min, max } = st.yr.get(key) ?? { min: null, max: null }
             if (min != null && max != null) return [min, max]
             const r = dmin == null ? null : niceRange(dmin, dmax)
-            if (min == null && max == null) return r ?? [0, 1]
+            if (min == null && max == null) {
+                if (r && yFix(key)) st.yr.set(key, { min: r[0], max: r[1] })
+                return r ?? [0, 1]
+            }
             // eine Grenze eingegeben, die andere automatisch: muss dazu passen, sonst |Grenze| (bzw. 1) Abstand
             if (min != null) return [min, r && r[1] > min ? r[1] : min + (Math.abs(min) || 1)]
             return [r && r[0] < max ? r[0] : max - (Math.abs(max) || 1), max]
@@ -495,7 +512,7 @@ export function createViewer(el, opts = {}) {
      *   Rad:     Strg + Rad (Touchpad: zwei Finger spreizen) = zoomen um die Mausposition, Umschalt + Rad bzw.
      *            waagerechtes Rad = verschieben. Das Rad allein scrollt weiter die Seite.
      * nav: Zeitfenster (makeNav), gemeinsam mit Knoepfen und Uebersicht */
-    function bindNav(u, nav, yAuto) {
+    function bindNav(u, nav, yReset) {
         const over = u.over
         const { full, win, zoomed, queue } = nav
         if (!(full > 0)) return
@@ -525,7 +542,7 @@ export function createViewer(el, opts = {}) {
             if (lastTap && ev.timeStamp - lastTap.t < 350 && Math.hypot(ev.clientX - lastTap.x, ev.clientY - lastTap.y) < 30) {
                 lastTap = null
                 nav.all()
-                yAuto() // Doppeltipp zoomt wie der Doppelklick ganz heraus: Zeit und Werte
+                yReset() // Doppeltipp zoomt wie der Doppelklick ganz heraus: Zeit und Werte
             } else lastTap = { t: ev.timeStamp, x: ev.clientX, y: ev.clientY }
         }
         over.addEventListener('pointerdown', ev => {
@@ -838,30 +855,28 @@ export function createViewer(el, opts = {}) {
     }
 
     /* Mit der Maus im Diagramm ziehen = zoomen.
-     *   y automatisch: nur die Zeit (Streifen ueber die ganze Hoehe), y passt sich danach selbst an - wie bisher.
-     *   y fest (Schalter "Fest", Feld oder Leiste): es wird ein Rechteck aufgezogen, Zeit UND Werte. Zieht man fast
-     *   waagerecht oder fast senkrecht (unter RECT_UNI px in der anderen Richtung), aendert sich nur diese Richtung.
+     *   y fest (Schalter "Fest" = Standard, Feld oder Leiste): es wird sofort ein Rechteck aufgezogen, Zeit UND Werte.
+     *   Bleibt es in einer Richtung unter RECT_MIN px (gerade gezogen, die Hand zittert), aendert sich nur die andere.
+     *   y automatisch: nur die Zeit (Streifen ueber die ganze Hoehe), y passt sich danach selbst an.
      * Die Auswahl zeichnet uPlot (cursor.drag, y je nach Zustand ein/aus), ausgewertet wird sie hier: uPlot selbst
      * wuerde y als einmalige Zahlen setzen, an den festen Grenzen (st.yr) vorbei, und in den anderen Diagrammen
      * (gekoppelte Auswahl) deren y-Bereich festhalten, statt ihn dem neuen Zeitraum folgen zu lassen. */
     function bindRect(u, nav, y) {
-        const mode = () => {
-            const f = y.fixed()
-            u.cursor.drag.y = f.min != null || f.max != null
-        }
+        const mode = () => { u.cursor.drag.y = !y.auto() }
         y.onShow(mode)
         mode()
         let down = false
         u.over.addEventListener('mousedown', ev => { if (ev.button === 0) down = true })
-        // Doppelklick zoomt immer ganz heraus: die Zeit setzt uPlot zurueck, hier der Wertebereich wieder automatisch
-        u.over.addEventListener('dblclick', () => y.setFixed({ min: null, max: null }))
+        // Doppelklick zoomt immer ganz heraus: die Zeit setzt uPlot zurueck, hier der Wertebereich
+        u.over.addEventListener('dblclick', y.reset)
         // in der Capture-Phase: vor uPlot, das beim Loslassen vergisst, in welche Richtungen gezogen wurde
         const onUp = () => {
             if (!down) return
             down = false
             const d = u.cursor.drag, { left, top, width, height } = u.select
-            const xr = d._x && width >= 3 ? [u.posToVal(left, 'x'), u.posToVal(left + width, 'x')] : null
-            let yr = d._y && height >= 3 ? [u.posToVal(top + height, 'y'), u.posToVal(top, 'y')] : null
+            const least = d._y ? RECT_MIN : 3 // Streifen (nur Zeit): wie bisher ab 3 px
+            const xr = d._x && width >= least ? [u.posToVal(left, 'x'), u.posToVal(left + width, 'x')] : null
+            let yr = d._y && height >= least ? [u.posToVal(top + height, 'y'), u.posToVal(top, 'y')] : null
             if (yr) { // auf runde Zahlen, etwa ein Pixel genau
                 const raw = (u.scales.y.max - u.scales.y.min) / (u.over.clientHeight || 1)
                 yr = [roundTo(yr[0], raw), roundTo(yr[1], raw)]
@@ -879,9 +894,11 @@ export function createViewer(el, opts = {}) {
 
     /* Leiste fuer die y-Achse eines Diagramms, Gegenstueck zur Uebersicht ueber die Zeit: senkrecht rechts am Diagramm,
      * zeigt, wo die Werte der eingeschalteten Kanaele liegen (Haeufigkeit), und als Fenster den gezeigten Bereich.
-     * Solange nichts verstellt ist, bleibt der Bereich automatisch (Fenster gestrichelt, folgt Zoom und Kanalauswahl).
+     * Steht der Schalter auf Auto und ist nichts verstellt, ist der Bereich automatisch (Fenster gestrichelt, folgt Zoom
+     * und Kanalauswahl).
      *   Fenster ziehen = verschieben, Raender ziehen = y max / y min, daneben ziehen = neuer Bereich,
-     *   daneben klicken = dorthin, Doppelklick = wieder automatisch. Tastatur: Pfeile, + -, 0 = automatisch.
+     *   daneben klicken = dorthin, Doppelklick = Bereich neu aus den sichtbaren Werten (Schalter Auto: wieder
+     *   automatisch, Fest: bleibt dann stehen). Tastatur: Pfeile, + -, 0 = wie Doppelklick.
      * Die Grenzen landen in denselben festen Werten wie die Felder y min / y max (y: Rueckgabe von bindYRange).
      * Finger: nur das Fenster nimmt die Bewegung (CSS touch-action), daneben scrollt wie gewohnt die Seite. */
     function makeYBar(track, u, g, y) {
@@ -1109,7 +1126,7 @@ export function createViewer(el, opts = {}) {
                 // scales: nur die Zeit koppeln - eine Auswahl in y gilt nur fuer das eigene Diagramm
                 sync: { key: syncKey, scales: ['x', null] },
                 // y schaltet bindRect ein, solange der y-Bereich fest ist; ausgewertet wird die Auswahl dort
-                drag: { x: true, y: false, uni: RECT_UNI, setScale: false },
+                drag: { x: true, y: false, setScale: false },
                 // Senkrechte Linie auf den naechsten Messpunkt setzen (nur im Diagramm unter der Maus; die anderen
                 // bekommen ueber sync dieselbe Zeit)
                 move: (u, left, top) => {
@@ -1303,8 +1320,11 @@ export function createViewer(el, opts = {}) {
 
     // Felder eines Diagramms (Gruppe key) binden. Sie zeigen immer den aktuellen Bereich. Automatische Grenzen (grau)
     // folgen Zoom und Kanal ein/aus; eine eingegebene Zahl bleibt fest (st.yr), leeres Feld oder 'auto' = wieder
-    // automatisch
+    // automatisch. Schalter Auto | Fest (st.ym): mit "Fest" gibt es keinen automatischen Bereich - sind beide Grenzen
+    // leer, haelt yRangeFn den naechsten berechneten Bereich fest
     function bindYRange(box, u, key) {
+        if (!st.ym.has(key)) st.ym.set(key, st.yMode) // spaeteres Umschalten in einem anderen Diagramm aendert dieses nicht
+        const isAuto = () => { const f = fixed(); return !yFix(key) && f.min == null && f.max == null }
         const ins = [...box.querySelectorAll('input[data-y]')]
         const nf = new Intl.NumberFormat(locale, { useGrouping: false, maximumFractionDigits: 6 })
         const fixed = () => st.yr.get(key) ?? { min: null, max: null }
@@ -1314,8 +1334,8 @@ export function createViewer(el, opts = {}) {
         const show = () => {
             const fix = fixed(), cur = { min: u.scales.y.min ?? null, max: u.scales.y.max ?? null }
             st.ycur.set(key, cur)
-            const isAuto = fix.min == null && fix.max == null
-            for (const b of modeBtns) b.setAttribute('aria-pressed', String((b.dataset.y === 'auto') === isAuto))
+            const auto = isAuto()
+            for (const b of modeBtns) b.setAttribute('aria-pressed', String((b.dataset.y === 'auto') === auto))
             for (const f of subs) f()
             for (const i of ins) {
                 const v = cur[i.dataset.y]
@@ -1328,9 +1348,33 @@ export function createViewer(el, opts = {}) {
         const setFixed = fix => {
             st.yr.set(key, fix)
             // min/max null = neu skalieren, dabei bestimmt yRangeFn den Bereich. (Feste Zahlen hier wuerden uPlot
-            // genau diesen Bereich setzen lassen, ohne yRangeFn aufzurufen.)
-            u.setScale('y', { min: null, max: null })
+            // genau diesen Bereich setzen lassen, ohne yRangeFn aufzurufen.) batch: sofort, nicht erst nach diesem
+            // Ereignis - haelt yRangeFn dabei den Bereich fest (Schalter Fest), zeigt show() das schon
+            u.batch(() => u.setScale('y', { min: null, max: null }))
             show() // Farbe auch, wenn sich der Bereich nicht aendert (dann kein setScale-Hook)
+        }
+        // Schalter dieses Diagramms; die letzte Wahl gilt fuer neue Diagramme und wird gemerkt (naechstes Oeffnen)
+        const setMode = m => {
+            st.ym.set(key, m)
+            if (st.yMode === m) return
+            st.yMode = m
+            storeYMode(m)
+            o.onYMode?.(m)
+        }
+        // Ganz heraus (Doppelklick/-tipp ins Diagramm). Auto: wieder automatisch. Fest: Bereich aller Werte der
+        // eingeschalteten Kanaele, bleibt stehen. Hier selbst berechnet: die Zeitachse ist beim Doppeltipp erst im
+        // naechsten Bild zurueckgestellt, yRangeFn wuerde noch den Bereich des gezoomten Zeitraums festhalten
+        const reset = () => {
+            let r = null
+            if (yFix(key)) {
+                let lo = Infinity, hi = -Infinity
+                for (let i = 1; i < u.series.length; i++) {
+                    if (!u.series[i].show) continue
+                    for (const v of u.data[i]) if (typeof v === 'number') { if (v < lo) lo = v; if (v > hi) hi = v }
+                }
+                if (hi >= lo) r = niceRange(lo, hi)
+            }
+            setFixed(r ? { min: r[0], max: r[1] } : { min: null, max: null })
         }
         const onEdit = inp => {
             // geaenderte Felder: dieses und noch rot markierte (ungueltige Eingabe von vorher, z. B. min >= max)
@@ -1348,14 +1392,19 @@ export function createViewer(el, opts = {}) {
             i.addEventListener('change', () => onEdit(i))
             i.addEventListener('keydown', ev => { if (ev.key === 'Enter') onEdit(i) })
         })
-        box.querySelector('button[data-y="auto"]').addEventListener('click', () => setFixed({ min: null, max: null }))
+        box.querySelector('button[data-y="auto"]').addEventListener('click', () => {
+            setMode('auto')
+            setFixed({ min: null, max: null })
+        })
         // Fest: den gerade gezeigten Bereich festhalten (auch eine noch automatische Grenze)
         box.querySelector('button[data-y="fix"]').addEventListener('click', () => {
+            setMode('fix')
             const min = u.scales.y.min, max = u.scales.y.max
             if (min != null && max != null && max > min) setFixed({ min, max })
+            else show()
         })
         show()
-        return { fixed, setFixed, onShow: f => subs.push(f) }
+        return { fixed, setFixed, reset, auto: isAuto, onShow: f => subs.push(f) }
     }
 
     function renderCharts(s, tm, theme) {
@@ -1531,7 +1580,7 @@ export function createViewer(el, opts = {}) {
                 ro?.observe(mount)
                 bindLegend(sec.querySelector('.lv-legend'), u, g)
                 const y = bindYRange(sec.querySelector('.lv-yr'), u, g.key)
-                bindNav(u, nav, () => y.setFixed({ min: null, max: null }))
+                bindNav(u, nav, y.reset)
                 st.ybars.push(makeYBar(sec.querySelector('.lv-yb'), u, g, y), bindRect(u, nav, y))
             }
             st.building = false
@@ -1617,6 +1666,7 @@ export function createViewer(el, opts = {}) {
             st.off.set(ALL_KEY, new Set())
             st.range = null
             st.yr = new Map([[ALL_KEY, yInit()]]) // neue Daten: y-Bereiche neu berechnen (kombiniert: wie in den Optionen)
+            st.ym = new Map() // und alle Schalter Auto | Fest wie zuletzt gewaehlt
             render()
             return st.series
         },
@@ -1649,13 +1699,17 @@ export function createViewer(el, opts = {}) {
             if (!edts.length) throw new Error('no EDT file')
             return api.setData({ edt: joinEdt(edts), iparam, title })
         },
-        /* Optionen aendern (lang, theme, time, layout, tiles, yMin, yMax, height, hkHeight) und neu zeichnen */
+        /* Optionen aendern (lang, theme, time, layout, tiles, yMode, yMin, yMax, height, hkHeight) und neu zeichnen */
         setOptions(n = {}) {
             Object.assign(o, n)
             if (n.time !== undefined) st.time = n.time
             if (n.layout !== undefined) st.layout = normLayout(n.layout)
             if (n.tiles !== undefined) st.tiles = !!n.tiles
-            if (n.yMin !== undefined || n.yMax !== undefined) st.yr.set(ALL_KEY, yInit())
+            if (n.yMode !== undefined) { // gilt fuer alle Diagramme, deren Bereiche werden neu berechnet
+                st.yMode = normYMode(n.yMode)
+                st.ym = new Map()
+                st.yr = new Map([[ALL_KEY, yInit()]])
+            } else if (n.yMin !== undefined || n.yMax !== undefined) st.yr.set(ALL_KEY, yInit())
             render()
         },
         refresh: () => render(),
@@ -1675,6 +1729,7 @@ export function createViewer(el, opts = {}) {
         get series() { return st.series },
         get layout() { return st.layout },
         get tiles() { return st.tiles },
+        get yMode() { return st.yMode },
         // y-Bereich des kombinierten Diagramms bzw. aller Diagramme { <Gruppen-Key>: { min, max } }: bei aufgebauten
         // Diagrammen der gezeigte Bereich, sonst die eingegebenen Grenzen (null = automatisch)
         get yRange() { return { ...(st.ycur.get(ALL_KEY) ?? st.yr.get(ALL_KEY) ?? { min: null, max: null }) } },
