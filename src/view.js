@@ -13,7 +13,7 @@
  * (Doppelklick = nur dieser Kanal, Maus darueber = hervorheben),
  * Ziehen = zoomen (y-Achse fest, das ist der Standard: Rechteck = Zeit und Werte, bindRect; y-Achse automatisch: nur die Zeit, alle Diagramme), Doppelklick = alles (ganze Zeit, alle Werte), Zeitleiste = Schnellwahl, - / +, Von/Bis,
  * Uebersicht ueber die ganze Messung (bleibt beim Scrollen oben): Fenster verschieben, Raender ziehen, < > = ein Fenster weiter,
- * Finger: wischen = verschieben, zwei Finger = zoomen, Doppeltipp = alles; Strg + Rad = zoomen, Umschalt + Rad = verschieben,
+ * Finger: wischen = verschieben, zwei Finger = zoomen, Doppeltipp = alles; Strg + Rad = zoomen, Umschalt + Rad = verschieben, Rad auf der Uebersicht bzw. der y-Leiste = Zeit bzw. Werte zoomen,
  * Cursor rastet auf Messpunkte ein, Werte am Cursor im schwebenden Feld (verschiebt das Layout nicht) in allen Diagrammen. Messpunkte als kleine Punkte auf der Kurve,
  * sobald sie weit genug auseinander liegen (Zoom); einzelne Werte zwischen Luecken immer.
  */
@@ -115,6 +115,9 @@ function esc(s) {
 }
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v))
+// Zoomfaktor eines Mausrad-Ereignisses (> 1 = heraus): eine Raste (100) = Faktor 1,35; Touchpad liefert viele kleine
+// Schritte, Firefox meldet das Mausrad in Zeilen
+const wheelFactor = ev => Math.exp(clamp(ev.deltaY * (ev.deltaMode === 1 ? 33 : 1), -30, 30) * 0.01)
 // v auf ein rundes Raster (1, 2, 5 x 10^n, mindestens raw fein): mit der Maus gezogene Grenzen sollen runde Zahlen sein
 function roundTo(v, raw) {
     if (!(raw > 0)) return v
@@ -578,8 +581,7 @@ export function createViewer(el, opts = {}) {
                 ev.preventDefault() // sonst zoomt der Browser die Seite
                 const r = over.getBoundingClientRect()
                 const f = clamp((ev.clientX - r.left) / (r.width || 1), 0, 1)
-                // eine Raste (100) = Faktor 1,35; Touchpad liefert viele kleine Schritte
-                queue(win(min + f * span, f, zoomed(span, Math.exp(clamp(ev.deltaY * unit, -30, 30) * 0.01))))
+                queue(win(min + f * span, f, zoomed(span, wheelFactor(ev))))
                 return
             }
             const dx = (ev.deltaX || (ev.shiftKey ? ev.deltaY : 0)) * unit
@@ -821,6 +823,15 @@ export function createViewer(el, opts = {}) {
         track.addEventListener('pointerup', end)
         track.addEventListener('pointercancel', end)
         track.addEventListener('dblclick', () => nav.all())
+        // Mausrad auf der Leiste = zoomen (ohne Strg: die Leiste selbst hat nichts zu rollen). Liegt der Zeiger im
+        // Fenster, bleibt der Zeitpunkt unter ihm stehen, sonst die Mitte des Fensters
+        track.addEventListener('wheel', ev => {
+            if (!ev.deltaY || ev.ctrlKey) return // Strg + Rad: Zoom des Browsers
+            ev.preventDefault()
+            const [min, max] = nav.view(), span = max - min, t = tAt(posOf(ev))
+            const f = span > 0 && t >= min && t <= max ? (t - min) / span : 0.5
+            nav.queue(nav.win(min + f * span, f, nav.zoomed(span, wheelFactor(ev))))
+        }, { passive: false })
         track.addEventListener('keydown', ev => {
             const k = ev.key
             if (k === 'ArrowLeft' || k === 'ArrowRight') nav.shift((k === 'ArrowLeft' ? -1 : 1) * (ev.shiftKey ? 1 : 0.1))
@@ -860,19 +871,38 @@ export function createViewer(el, opts = {}) {
      *   y automatisch: nur die Zeit (Streifen ueber die ganze Hoehe), y passt sich danach selbst an.
      * Die Auswahl zeichnet uPlot (cursor.drag, y je nach Zustand ein/aus), ausgewertet wird sie hier: uPlot selbst
      * wuerde y als einmalige Zahlen setzen, an den festen Grenzen (st.yr) vorbei, und in den anderen Diagrammen
-     * (gekoppelte Auswahl) deren y-Bereich festhalten, statt ihn dem neuen Zeitraum folgen zu lassen. */
+     * (gekoppelte Auswahl) deren y-Bereich festhalten, statt ihn dem neuen Zeitraum folgen zu lassen.
+     * Ueber den Rand hinaus gezogen folgt die Auswahl weiter dem Zeiger (am Rand begrenzt), siehe onMove. */
     function bindRect(u, nav, y) {
         const mode = () => { u.cursor.drag.y = !y.auto() }
         y.onShow(mode)
         mode()
-        let down = false
-        u.over.addEventListener('mousedown', ev => { if (ev.button === 0) down = true })
+        let down = false, outside = false, relay = false
+        u.over.addEventListener('mousedown', ev => { if (ev.button === 0) { down = true; outside = false } })
+        // uPlot hoert nur auf der Diagrammflaeche: knapp ueber den Rand gezogen (Achse, Kanalliste, daneben) bliebe die
+        // Auswahl stehen und liesse sich nicht mehr aendern, beim Verlassen spraenge sie ausserdem an den Rand. Die
+        // Bewegung ausserhalb deshalb selbst an uPlot weiterreichen, auf die Flaeche begrenzt
+        const onMove = ev => {
+            if (!down || relay || !(ev.buttons & 1)) return
+            outside = !u.over.contains(ev.target)
+            if (!outside) return // innerhalb bekommt uPlot die Bewegung selbst
+            const r = u.over.getBoundingClientRect()
+            relay = true
+            // movement != 0: uPlot uebergeht beim Ziehen Bewegungen ohne Weg
+            u.over.dispatchEvent(new MouseEvent('mousemove', { clientX: clamp(ev.clientX, r.left, r.right),
+                clientY: clamp(ev.clientY, r.top, r.bottom), movementX: ev.movementX || 1, movementY: ev.movementY,
+                buttons: ev.buttons }))
+            relay = false
+        }
+        document.addEventListener('mousemove', onMove, true)
         // Doppelklick zoomt immer ganz heraus: die Zeit setzt uPlot zurueck, hier der Wertebereich
         u.over.addEventListener('dblclick', y.reset)
         // in der Capture-Phase: vor uPlot, das beim Loslassen vergisst, in welche Richtungen gezogen wurde
         const onUp = () => {
             if (!down) return
             down = false
+            const left0 = outside
+            outside = false
             const d = u.cursor.drag, { left, top, width, height } = u.select
             const least = d._y ? RECT_MIN : 3 // Streifen (nur Zeit): wie bisher ab 3 px
             const xr = d._x && width >= least ? [u.posToVal(left, 'x'), u.posToVal(left + width, 'x')] : null
@@ -884,12 +914,19 @@ export function createViewer(el, opts = {}) {
             setTimeout(() => { // nach uPlot, das die Auswahl beim Loslassen noch einmal setzt
                 if (!st.plots.includes(u)) return
                 for (const p of st.plots) p.setSelect({ left: 0, top: 0, width: 0, height: 0 }, false)
+                // ausserhalb losgelassen: der weitergereichte Cursor stuende sonst am Rand, bis die Maus wiederkommt
+                if (left0) u.over.dispatchEvent(new MouseEvent('mouseleave'))
                 if (yr && yr[1] > yr[0]) y.setFixed({ min: yr[0], max: yr[1] })
                 if (xr && xr[1] > xr[0]) nav.queue(xr)
             }, 0)
         }
         document.addEventListener('mouseup', onUp, true)
-        return { destroy: () => document.removeEventListener('mouseup', onUp, true) }
+        return {
+            destroy() {
+                document.removeEventListener('mouseup', onUp, true)
+                document.removeEventListener('mousemove', onMove, true)
+            },
+        }
     }
 
     /* Leiste fuer die y-Achse eines Diagramms, Gegenstueck zur Uebersicht ueber die Zeit: senkrecht rechts am Diagramm,
@@ -1077,6 +1114,21 @@ export function createViewer(el, opts = {}) {
         track.addEventListener('pointercancel', end)
         const auto = () => queue({ min: null, max: null })
         track.addEventListener('dblclick', auto)
+        // Mausrad auf der Leiste = Wertebereich zoomen. Liegt der Zeiger im Fenster, bleibt der Wert unter ihm stehen,
+        // sonst die Mitte. Mehrere Schritte in einem Bild bauen aufeinander auf (want). Runde Zahlen feiner als beim
+        // Ziehen (1/200 der Spanne), sonst bliebe ein kleiner Schritt (Touchpad) nach dem Runden ohne Wirkung
+        track.addEventListener('wheel', ev => {
+            const cur = raf && want?.min != null && want?.max != null ? want : { min: u.scales.y.min, max: u.scales.y.max }
+            const a = cur.min, b = cur.max
+            if (!ev.deltaY || ev.ctrlKey || a == null || b == null || !(b > a)) return
+            ev.preventDefault()
+            const v = vAt(posOf(ev)), f = v >= a && v <= b ? (v - a) / (b - a) : 0.5
+            const span = clamp((b - a) * wheelFactor(ev), Math.min(least(), b - a), Math.max(d1 - d0, b - a))
+            // der Wert unter dem Zeiger bleibt stehen, das Fenster dabei in der Leiste
+            const lo2 = clamp(a + f * (b - a) - f * span, Math.min(d0, a), Math.max(d1 - span, Math.min(d0, a)))
+            const fine = x => roundTo(x, span / 200)
+            queue({ min: fine(lo2), max: fine(lo2 + span) })
+        }, { passive: false })
         track.addEventListener('keydown', ev => {
             const k = ev.key, a = u.scales.y.min, b = u.scales.y.max
             if (a == null || b == null) return

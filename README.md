@@ -25,7 +25,7 @@ Verwendet in **enviLog** (Bluetooth-App) und als eigenständige Seite, z. B. auf
   Übersicht über die Zeit): zeigt, wo die Werte der
   eingeschalteten Kanäle liegen, und als Fenster den gezeigten Bereich. Bei „Auto“ ohne Zutun automatisch (Fenster gestrichelt,
   folgt Zoom und Kanalauswahl). Fenster ziehen = Bereich verschieben, Ränder ziehen = y max / y min (die andere Grenze
-  bleibt, wie sie ist, auch automatisch), daneben ziehen = neuer Bereich, daneben klicken = dorthin, Doppelklick =
+  bleibt, wie sie ist, auch automatisch), daneben ziehen = neuer Bereich, daneben klicken = dorthin, Mausrad = zoomen (der Wert unter dem Zeiger bleibt stehen), Doppelklick =
   Bereich neu aus den sichtbaren Werten (bei „Auto“ wieder automatisch, bei „Fest“ bleibt er dann stehen); Tastatur ↑ ↓ (10 %, mit Umschalt ein ganzes Fenster), + −, 0 = wie Doppelklick. Gezogene Werte
   rasten auf runde Zahlen, die Felder y min / y max zeigen sie und bleiben gleichwertig. Die Leiste reicht um die
   halbe Spanne über die Werte hinaus (bei nur positiven Werten nicht unter 0) und wächst mit eingegebenen Grenzen.
@@ -43,13 +43,14 @@ Verwendet in **enviLog** (Bluetooth-App) und als eigenständige Seite, z. B. auf
   und der ganze Wertebereich dieses Diagramms (alle Werte der eingeschalteten Kanäle; bei „Auto“ wieder automatisch).
   Steht die y-Achse eines Diagramms nicht auf Auto (Standard), zieht die Maus dort sofort ein Rechteck auf: Zeit und
   Wertebereich zugleich (unter 8 px Höhe nur die Zeit, unter 8 px Breite nur die Werte; die anderen Diagramme
-  übernehmen nur die Zeit). Bei „Auto“ wählt Ziehen nur die Zeit. Zeitleiste: Schnellwahl (Alles und bis
+  übernehmen nur die Zeit). Bei „Auto“ wählt Ziehen nur die Zeit. Zieht man über den Rand des Diagramms hinaus,
+  folgt die Auswahl weiter der Maus (am Rand begrenzt), bis man loslässt. Zeitleiste: Schnellwahl (Alles und bis
   zu drei passende Zeiträume aus 30 Tage / 7 Tage / 1 Tag / 6 h / 1 h, je nach Datenlänge und Messabstand; der
   gezeigte ist markiert), − / + (Zeitraum verdoppeln / halbieren), Zeitraum frei über Von/Bis (schmal/Handy hinter
   dem Knopf „Zeitraum“, zusammen mit der Zeitzone)
 - Übersicht über die ganze Messung (die ersten vier Messkanäle, bleibt beim Scrollen oben stehen): das Fenster zeigt
   den gezeigten Zeitraum und lässt sich verschieben, an den Rändern ziehen = Anfang/Ende ändern, daneben klicken =
-  dorthin springen, ist alles gezeigt: Ziehen = Zeitraum wählen, Doppelklick = alles. ‹ › = ein Fenster früher /
+  dorthin springen, ist alles gezeigt: Ziehen = Zeitraum wählen, Mausrad = zoomen (der Zeitpunkt unter dem Zeiger bleibt stehen), Doppelklick = alles. ‹ › = ein Fenster früher /
   später. Mit der Tastatur: ← → (10 %, mit Umschalt ein ganzes Fenster), + − , Pos1/Ende, 0 = alles. Darüber der
   gezeigte Zeitraum mit Dauer. Platz für eine eigene feste Kopfzeile der Host-Seite: `--lv-sticky-top` (ohne Angabe: bündig am oberen Rand des
   scrollenden Bereichs, auch in einem Dialog mit Innenabstand)
