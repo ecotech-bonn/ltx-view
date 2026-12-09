@@ -44,6 +44,7 @@ const storedTip = () => { try { const v = localStorage.getItem(TIP_KEY); return 
 const storeTip = on => { try { localStorage.setItem(TIP_KEY, on ? '1' : '0') } catch { /* gilt nur fuer diese Sitzung */ } }
 const OV_CHANS = 4 // max. Kurven in der Uebersicht
 const NARROW = 640 // Viewer schmaler (px): Von/Bis und Zeitzone aufklappbar statt immer sichtbar
+const LOW_WIN = 520 // Fenster niedriger (px, Handy quer): Diagramme so hoch, dass sie auf den Bildschirm passen
 const AX_SIZE = 64 // Breite der y-Achse (Zahlen), in allen Diagrammen gleich -> Zeitachsen stehen untereinander
 
 /* Linie einer Reihe fuer uPlot (series.paths). An Luecken (null) wird die Linie abgesetzt; undefined (Kanal hat zu
@@ -265,6 +266,9 @@ export function createViewer(el, opts = {}) {
     function plotHeight(hk, tiled) {
         const h = hk ? o.hkHeight : o.height
         if (typeof h === 'number') return h
+        // niedriges Fenster (Handy quer): die Mindesthoehen waeren hoeher als der Bildschirm -> Diagramm samt Zeitachse
+        // soll ohne Scrollen zu sehen sein
+        if (vh < LOW_WIN) return clamp(Math.round(vh * (hk ? 0.5 : 0.58)), 150, 300)
         if (tiled) return hk ? clamp(Math.round(vh * 0.26), 180, 280) : clamp(Math.round(vh * 0.36), 220, 400)
         return hk ? clamp(Math.round(vh * 0.3), 200, 320) : clamp(Math.round(vh * 0.5), 300, 560)
     }

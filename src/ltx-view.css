@@ -779,6 +779,65 @@
     margin-left: 0.5em;
 }
 
+/* schmal (Handy): die Umschalter duerfen umbrechen - drei Darstellungen nebeneinander passen nicht in die Zeile und
+   wurden rechts abgeschnitten. Trennlinien ueber den Hintergrund (1 px Luecke), damit sie auch zwischen den Zeilen
+   stehen */
+.lv-narrow .lv-sel-row > .lv-seg {
+    display: flex;
+    flex-wrap: wrap;
+    max-width: 100%;
+    gap: 1px;
+    margin-left: 0;
+    background: var(--lv-border);
+    border-radius: 1.1em;
+}
+
+.lv-narrow .lv-sel-row > .lv-seg button {
+    flex: 1 1 auto;
+    border-left: none;
+    padding-left: 0.7em;
+    padding-right: 0.7em;
+    background: var(--lv-panel);
+}
+
+.lv-narrow .lv-sel-row > .lv-seg button:hover {
+    background: var(--lv-btn-hover);
+}
+
+.lv-narrow .lv-sel-row > .lv-seg button[aria-pressed="true"] {
+    background: color-mix(in srgb, var(--lv-accent) 12%, var(--lv-panel));
+}
+
+/* Bedienung mit dem Finger (Handy, Tablet): hoehere Knoepfe und Felder; Eingaben mindestens 16 px, sonst zoomen
+   iPhone/iPad beim Antippen in die Seite */
+@media (pointer: coarse) {
+    .lv-bar button,
+    .lv-bar select,
+    .lv-chip,
+    .lv-seg button {
+        padding-top: 0.5em;
+        padding-bottom: 0.5em;
+    }
+
+    .lv-yr input,
+    .lv-yr button,
+    .lv-yr .lv-ymode button {
+        padding-top: 0.45em;
+        padding-bottom: 0.45em;
+    }
+
+    .lv-legend button {
+        padding-top: 0.45em;
+        padding-bottom: 0.45em;
+    }
+
+    .lv-bar select,
+    .lv-span input,
+    .lv-yr input {
+        font-size: max(1em, 16px);
+    }
+}
+
 /* ---------- Kanalliste links am Diagramm ----------
    Scrollt in beide Richtungen: senkrecht bei vielen Kanaelen (hoechstens so hoch wie das Diagramm), waagerecht bei
    Namen, die laenger als die Spalte sind (nichts wird abgeschnitten). */
