@@ -1334,27 +1334,39 @@ export function createViewer(el, opts = {}) {
             ul.querySelector(`[data-i="${i}"]`).setAttribute('aria-pressed', String(show))
             if (u.series[i].show !== show) u.setSeries(i, { show })
         }
+        // Maus ueber einem Eintrag: seine Kurve hervorheben, die anderen blasser. Ausgewertet wird an der ganzen Liste,
+        // nicht je Eintrag: im Zwischenraum zwischen zwei Eintraegen bleibt die Hervorhebung stehen (sonst erscheinen
+        // beim Ueberfahren von Kanal zu Kanal kurz wieder alle Kurven). Aufgehoben wird sie erst beim Verlassen der
+        // Liste, ueber Alle / Keine und ueber einem ausgeschalteten Kanal.
+        let hovI = 0 // Eintrag unter der Maus (0: keiner)
+        let focI = 0 // hervorgehobene Kurve (0: keine)
+        const focus = (i, force) => {
+            if (i === focI && !force) return // z. B. Wechsel zwischen Farbfeld und Name desselben Eintrags
+            focI = i
+            u.setSeries(i || null, { focus: true }) // ohne Kanal: Hervorhebung aufheben
+        }
+        ul.addEventListener('pointerover', ev => {
+            if (ev.pointerType !== 'mouse') return
+            const b = ev.target.closest?.('button')
+            if (!b || !ul.contains(b)) return // Zwischenraum: Stand behalten
+            hovI = Number(b.dataset.i) || 0
+            focus(hovI && u.series[hovI].show ? hovI : 0)
+        })
+        ul.addEventListener('pointerleave', () => {
+            hovI = 0
+            focus(0)
+        })
         ul.querySelectorAll('[data-i]').forEach(b => {
             const i = Number(b.dataset.i)
-            let hov = false // Maus steht auf dem Eintrag
             b.addEventListener('click', () => {
                 set(i, !u.series[i].show)
-                if (hov) u.setSeries(u.series[i].show ? i : null, { focus: true })
+                if (hovI === i) focus(u.series[i].show ? i : 0, true)
             })
             // Doppelklick: nur dieser Kanal; ist er schon der einzige, wieder alle. (Die zwei Klicks davor haben ihn
             // aus- und wieder eingeschaltet.)
             b.addEventListener('dblclick', () => {
                 const only = u.series.every((sr, k) => k === 0 || sr.show === (k === i))
                 u.batch(() => g.channels.forEach((c, k) => set(k + 1, only || k + 1 === i)))
-            })
-            // Maus ueber dem Eintrag: Kurve hervorheben, die anderen blasser
-            b.addEventListener('pointerenter', ev => {
-                hov = ev.pointerType === 'mouse'
-                if (hov && u.series[i].show) u.setSeries(i, { focus: true })
-            })
-            b.addEventListener('pointerleave', () => {
-                hov = false
-                u.setSeries(null, { focus: true }) // ohne Kanal: Hervorhebung aufheben
             })
         })
         ul.querySelectorAll('[data-all]').forEach(b => b.addEventListener('click', () => {
